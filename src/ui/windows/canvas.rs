@@ -472,7 +472,9 @@ pub fn draw_button(
     } else {
         match style {
             ButtonStyle::Primary => (
-                if hovered || pressed {
+                if pressed {
+                    palette.accent_pressed
+                } else if hovered {
                     palette.accent_hover
                 } else {
                     palette.accent

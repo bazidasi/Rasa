@@ -94,6 +94,7 @@ pub struct ThemePalette {
     pub text_muted: Rgba,
     pub accent: Rgba,
     pub accent_hover: Rgba,
+    pub accent_pressed: Rgba,
     pub accent_soft: Rgba,
     pub accent_fg: Rgba,
     pub warning: Rgba,
@@ -119,6 +120,7 @@ impl ThemePalette {
                 text_muted: Rgba::rgb(118, 118, 118),
                 accent: Rgba::rgb(15, 108, 189),
                 accent_hover: Rgba::rgb(13, 92, 161),
+                accent_pressed: Rgba::rgb(10, 74, 130),
                 accent_soft: Rgba::from_rgba(15, 108, 189, 0.10),
                 accent_fg: Rgba::rgb(255, 255, 255),
                 warning: Rgba::rgb(157, 93, 0),
@@ -140,6 +142,7 @@ impl ThemePalette {
                 text_muted: Rgba::rgb(168, 168, 168),
                 accent: Rgba::rgb(76, 194, 255),
                 accent_hover: Rgba::rgb(111, 208, 255),
+                accent_pressed: Rgba::rgb(154, 223, 255),
                 accent_soft: Rgba::from_rgba(76, 194, 255, 0.14),
                 accent_fg: Rgba::rgb(32, 31, 30),
                 warning: Rgba::rgb(252, 225, 0),
@@ -292,6 +295,10 @@ mod tests {
             assert!(
                 p.accent_fg.contrast_ratio(p.accent) >= 4.5,
                 "accent foreground contrast too low for {mode:?}"
+            );
+            assert!(
+                p.accent_fg.contrast_ratio(p.accent_pressed) >= 4.5,
+                "pressed accent foreground contrast too low for {mode:?}"
             );
             assert!(
                 p.accent.contrast_ratio(p.card_bg) >= 4.5,

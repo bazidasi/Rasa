@@ -215,8 +215,6 @@ impl SettingsLayoutMetrics {
     /// Includes the Dictate now card + System paths line (Windows Settings).
     pub const HEIGHT: f32 = 690.0;
     pub const PAD_X: f32 = 16.0;
-    pub const PAD_Y: f32 = 16.0;
-    pub const CARD_GAP: f32 = 12.0;
     pub const CARD_RADIUS: f32 = 8.0;
     pub const KEYCAP_RADIUS: f32 = 4.0;
 }
@@ -228,8 +226,6 @@ impl ImportLayoutMetrics {
     pub const WIDTH: f32 = 590.0;
     pub const HEIGHT: f32 = 456.0;
     pub const PAD_X: f32 = 16.0;
-    pub const PAD_Y: f32 = 16.0;
-    pub const CARD_GAP: f32 = 12.0;
     pub const CARD_RADIUS: f32 = 8.0;
 }
 

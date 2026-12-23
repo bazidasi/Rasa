@@ -1,24 +1,24 @@
-# Dictor-FA : Offline Persian Speech-to-Text with Rust (تبدیل گفتار به متن فارسی آفلاین)
+# Rasa: Offline Persian Speech-to-Text with Rust (تبدیل گفتار به متن فارسی آفلاین)
 
 [![Rust](https://img.shields.io/badge/Made%20with-Rust-orange.svg)](#)
 [![Engine: tinyasr](https://img.shields.io/badge/Model-tinyasr%20(Zipformer2%20en--fa)-blue.svg)](#model-and-stack)
 [![VAD: Silero VAD](https://img.shields.io/badge/VAD-Silero%20VAD-green.svg)](#model-and-stack)
 [![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6.svg)](#download-and-run)
-[![Latest Release](https://img.shields.io/github/v/release/Nassami1/dictor-fa?label=Release&color=2563EB)](https://github.com/Nassami1/dictor-fa/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/Nassami1/rasa?label=Release&color=2563EB)](https://github.com/bazidasi/Rasa/releases/latest)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-brightgreen.svg)](LICENSE)
 
  <img width="2000" height="1828" alt="Collage" src="https://github.com/user-attachments/assets/d581e205-e19a-462a-aa06-522b60162040" />
 
 # لینکهای مفید
-[▶ تماشای ویدیوی معرفی و آموزشی](https://nassami1.github.io/dictor-fa-site/)
+[▶ تماشای ویدیوی معرفی و آموزشی](https://github.com/bazidasi/Rasa)
 
-نسخهٔ مک این نرم‌افزار در دسترس است. برای دریافت فایل‌ها و راهنمای نصب، به بخش [Releases](https://github.com/payman21/dictor-fa/releases) مراجعه کنید.
+نسخهٔ مک این نرم‌افزار در دسترس است. برای دریافت فایل‌ها و راهنمای نصب، به بخش [Releases](https://github.com/bazidasi/Rasa/releases) مراجعه کنید.
 
 # Introduction
 
-**Dictor-FA** is a completely **offline Persian and English dictation app for Windows 10/11 x64**, written in pure Rust. Hold a key, speak, release the key, and the recognized text is pasted into any focused text field — Notepad, Telegram, web browsers, ChatGPT, Obsidian, terminals, and more. It does not require Python, Electron, FFmpeg, a local server, a GPU, network access, or administrator rights.
+**Rasa** is a completely **offline Persian and English dictation app for Windows 10/11 x64**, written in pure Rust. Hold a key, speak, release the key, and the recognized text is pasted into any focused text field — Notepad, Telegram, web browsers, ChatGPT, Obsidian, terminals, and more. It does not require Python, Electron, FFmpeg, a local server, a GPU, network access, or administrator rights.
 
-Dictor-FA یک برنامه‌ی دیکته فارسی و انگلیسی کاملاً آفلاین برای ویندوز ۱۰/۱۱ نسخه ۶۴ بیتی است که با زبان Rust خالص نوشته شده است. یک کلید را نگه دارید، صحبت کنید، کلید را رها کنید و متن شناسایی شده در هر فیلد متنی متمرکز - Notepad، Telegram، مرورگرهای وب، ChatGPT، Obsidian، ترمینال‌ها و موارد دیگر - جایگذاری می‌شود. این برنامه نیازی به پایتون، Electron، FFmpeg، سرور محلی، GPU، دسترسی به شبکه یا حقوق مدیر ندارد.
+Rasa یک برنامه‌ی دیکته فارسی و انگلیسی کاملاً آفلاین برای ویندوز ۱۰/۱۱ نسخه ۶۴ بیتی است که با زبان Rust خالص نوشته شده است. یک کلید را نگه دارید، صحبت کنید، کلید را رها کنید و متن شناسایی شده در هر فیلد متنی متمرکز - Notepad، Telegram، مرورگرهای وب، ChatGPT، Obsidian، ترمینال‌ها و موارد دیگر - جایگذاری می‌شود. این برنامه نیازی به پایتون، Electron، FFmpeg، سرور محلی، GPU، دسترسی به شبکه یا حقوق مدیر ندارد.
 
 مدل tinyasr (en-fa، Zipformer2، پارامترهای ۶۰M، int4) شامل علائم نگارشی و حروف بزرگ داخلی و Silero VAD در یک فایل اجرایی واحد با حجم تقریبی ۳۶ مگابایت تعبیه شده‌اند.
 
@@ -26,9 +26,9 @@ The **[tinyasr](https://github.com/dkaraush/tinyasr) (`en-fa`, Zipformer2, 60M p
 
 <p align="center">
   <sub>
-    Latest release: <a href="https://github.com/Nassami1/dictor-fa/releases/latest"><img src="https://img.shields.io/github/v/release/Nassami1/dictor-fa?display_name=tag&amp;label=latest&amp;color=2563EB" alt="Latest release" valign="middle" /></a> ·
-    All files: <a href="https://github.com/Nassami1/dictor-fa/releases/latest">GitHub Releases</a> ·
-    <a href="https://github.com/Nassami1/dictor-fa/releases/latest/download/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a>
+    Latest release: <a href="https://github.com/bazidasi/Rasa/releases/latest"><img src="https://img.shields.io/github/v/release/Nassami1/rasa?display_name=tag&amp;label=latest&amp;color=2563EB" alt="Latest release" valign="middle" /></a> ·
+    All files: <a href="https://github.com/bazidasi/Rasa/releases/latest">GitHub Releases</a> ·
+    <a href="https://github.com/bazidasi/Rasa/releases/latest/download/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a>
   </sub>
 </p>
 
@@ -36,17 +36,17 @@ The **[tinyasr](https://github.com/dkaraush/tinyasr) (`en-fa`, Zipformer2, 60M p
 
 ## Download and run
 
-- **Setup installer (recommended):** [`dictor-fa-setup-0.3.1.exe`](https://github.com/Nassami1/dictor-fa/releases/latest/download/dictor-fa-setup-0.3.1.exe) — installs per user into `%LOCALAPPDATA%\Programs\dictor-fa`, **without administrator rights**. It creates a Start Menu shortcut, offers an optional Desktop shortcut and an optional autostart task. Because the build is unsigned, Windows SmartScreen may display a warning: choose **More info → Run anyway**.
-- **Portable version:** [`dictor-fa.exe`](https://github.com/Nassami1/dictor-fa/releases/latest/download/dictor-fa.exe) — no installation, no DLL files, just run it. A mirror is available in this repository at [`dist/dictor-fa.exe`](dist/dictor-fa.exe).
-- **macOS:** This fork focuses on Windows. The macOS build can be produced from the upstream source (`sefga/dictor-tinyasr`); see [Build from source](#build-from-source).
+- **Setup installer (recommended):** [`rasa-setup-0.1.0.exe`](https://github.com/bazidasi/Rasa/releases/latest/download/rasa-setup-0.1.0.exe) — installs per user into `%LOCALAPPDATA%\Programs\rasa`, **without administrator rights**. It creates a Start Menu shortcut, offers an optional Desktop shortcut and an optional autostart task. Because the build is unsigned, Windows SmartScreen may display a warning: choose **More info → Run anyway**.
+- **Portable version:** [`rasa.exe`](https://github.com/bazidasi/Rasa/releases/latest/download/rasa.exe) — no installation, no DLL files, just run it. A mirror is available in this repository at [`dist/rasa.exe`](dist/rasa.exe).
+- **macOS:** This fork focuses on Windows. The macOS build can be produced from the source; see [Build from source](#build-from-source).
 
 
-نصب‌کننده‌ی ست‌آپ (توصیه‌شده):   dictor-fa-setup-0.3.1.exe — برای هر کاربر در  بدون دسترسی مدیر، نصب می‌شود.
+نصب‌کننده‌ی ست‌آپ (توصیه‌شده):   rasa-setup-0.1.0.exe — برای هر کاربر در  بدون دسترسی مدیر، نصب می‌شود.
 این برنامه یک میانبر در منوی استارت ایجاد می‌کند، یک میانبر دسکتاپ اختیاری و یک وظیفه‌ی شروع خودکار اختیاری ارائه می‌دهد. از آنجایی که این نسخه امضا نشده است، Windows SmartScreen ممکن است هشداری را نمایش دهد: اطلاعات بیشتر → به هر حال اجرا را انتخاب کنید.
 
 
 برای دانلود، از این لینک استفاده کنید و اولین فایلِ فهرست را دانلود کنید:
-https://github.com/Nassami1/dictor-fa/releases/latest/download/dictor-fa-setup-0.3.1.exe
+https://github.com/bazidasi/Rasa/releases/latest/download/rasa-setup-0.1.0.exe
 
  
 
@@ -67,7 +67,7 @@ Holding the key for less than 250 milliseconds is treated as an ordinary Ctrl ta
 ### Command line
 
 ```powershell
-dictor-fa transcribe <file> [--lang fa|en|auto] [--srt]
+rasa transcribe <file> [--lang fa|en|auto] [--srt]
 ```
 
 This transcribes an audio file offline to standard output. Supported input includes WAV, MP3, M4A, Opus, Ogg Vorbis, FLAC, AIFF, CAF, MP4, and WebM. Use `--srt` for SubRip output with word-level timings. The default recognition language in Settings is **Auto (FA+EN)**.
@@ -119,10 +119,10 @@ cargo build --release --locked --offline
 The executable is produced at:
 
 ```text
-target\release\dictor-fa.exe
+target\release\rasa.exe
 ```
 
-To build the Inno Setup installer after building the executable and staging `dist\` (`dictor-fa.exe`, `LICENSE`, `NOTICE`, and `SHA256SUMS.txt`), install Inno Setup 6 and run:
+To build the Inno Setup installer after building the executable and staging `dist\` (`rasa.exe`, `LICENSE`, `NOTICE`, and `SHA256SUMS.txt`), install Inno Setup 6 and run:
 
 ```powershell
 iscc installer\installer.iss
@@ -142,7 +142,7 @@ bash scripts/build-macos-app.sh --package
 
 ### CI
 
-`.github/workflows/windows.yml` runs on pushes to `master` and on `v*` tags. It verifies the models, runs checks and Clippy, builds the static-CRT release executable, performs a silent-transcribe CLI smoke test, and uploads the executable. A separate installer job builds the per-user Inno Setup package. Tagged releases publish `dictor-fa.exe`, `dictor-fa-setup-<version>.exe`, `SHA256SUMS.txt`, `LICENSE`, and `NOTICE`.
+`.github/workflows/windows.yml` runs on pushes to `master` and on `v*` tags. It verifies the models, runs checks and Clippy, builds the static-CRT release executable, performs a silent-transcribe CLI smoke test, and uploads the executable. A separate installer job builds the per-user Inno Setup package. Tagged releases publish `rasa.exe`, `rasa-setup-<version>.exe`, `SHA256SUMS.txt`, `LICENSE`, and `NOTICE`.
 
 ---
 

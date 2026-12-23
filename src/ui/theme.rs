@@ -78,7 +78,7 @@ impl Rgba {
     }
 }
 
-/// Единая семантическая палитра для окон Настроек и Импорта на Windows и macOS.
+/// Semantic Fluent 2 palette for Settings and Import windows on Windows and macOS.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ThemePalette {
     pub mode: ThemeMode,
@@ -107,76 +107,76 @@ impl ThemePalette {
         match mode {
             ThemeMode::Light => Self {
                 mode,
-                window_bg: Rgba::rgb(243, 245, 248),
+                window_bg: Rgba::rgb(243, 243, 243),
                 card_bg: Rgba::rgb(255, 255, 255),
-                card_hover_bg: Rgba::rgb(246, 248, 251),
-                subtle_bg: Rgba::rgb(233, 237, 242),
-                subtle_hover_bg: Rgba::rgb(220, 226, 234),
-                border: Rgba::rgb(222, 227, 235),
-                border_strong: Rgba::rgb(179, 189, 204),
-                text_primary: Rgba::rgb(18, 22, 31),
-                text_secondary: Rgba::rgb(82, 91, 107),
-                text_muted: Rgba::rgb(124, 134, 150),
-                accent: Rgba::rgb(10, 129, 94),
-                accent_hover: Rgba::rgb(8, 112, 82),
-                accent_soft: Rgba::from_rgba(14, 159, 118, 0.12),
+                card_hover_bg: Rgba::rgb(250, 250, 250),
+                subtle_bg: Rgba::rgb(245, 245, 245),
+                subtle_hover_bg: Rgba::rgb(235, 235, 235),
+                border: Rgba::rgb(224, 224, 224),
+                border_strong: Rgba::rgb(200, 200, 200),
+                text_primary: Rgba::rgb(36, 36, 36),
+                text_secondary: Rgba::rgb(97, 97, 97),
+                text_muted: Rgba::rgb(118, 118, 118),
+                accent: Rgba::rgb(15, 108, 189),
+                accent_hover: Rgba::rgb(13, 92, 161),
+                accent_soft: Rgba::from_rgba(15, 108, 189, 0.10),
                 accent_fg: Rgba::rgb(255, 255, 255),
-                warning: Rgba::rgb(161, 92, 0),
-                warning_soft: Rgba::from_rgba(245, 158, 11, 0.14),
-                danger: Rgba::rgb(200, 42, 42),
-                danger_soft: Rgba::from_rgba(220, 38, 38, 0.11),
+                warning: Rgba::rgb(157, 93, 0),
+                warning_soft: Rgba::from_rgba(250, 185, 0, 0.14),
+                danger: Rgba::rgb(197, 15, 31),
+                danger_soft: Rgba::from_rgba(197, 15, 31, 0.10),
             },
             ThemeMode::Dark => Self {
                 mode,
-                window_bg: Rgba::rgb(24, 26, 32),
-                card_bg: Rgba::rgb(32, 35, 43),
-                card_hover_bg: Rgba::rgb(39, 43, 53),
-                subtle_bg: Rgba::rgb(42, 46, 57),
-                subtle_hover_bg: Rgba::rgb(52, 57, 70),
-                border: Rgba::rgb(49, 54, 66),
-                border_strong: Rgba::rgb(73, 81, 99),
-                text_primary: Rgba::rgb(242, 244, 248),
-                text_secondary: Rgba::rgb(156, 165, 181),
-                text_muted: Rgba::rgb(105, 114, 130),
-                accent: Rgba::rgb(52, 211, 153),
-                accent_hover: Rgba::rgb(74, 222, 170),
-                accent_soft: Rgba::from_rgba(52, 211, 153, 0.15),
-                accent_fg: Rgba::rgb(9, 25, 19),
-                warning: Rgba::rgb(251, 191, 36),
-                warning_soft: Rgba::from_rgba(251, 191, 36, 0.14),
-                danger: Rgba::rgb(248, 113, 113),
-                danger_soft: Rgba::from_rgba(248, 113, 113, 0.15),
+                window_bg: Rgba::rgb(32, 32, 32),
+                card_bg: Rgba::rgb(41, 41, 41),
+                card_hover_bg: Rgba::rgb(50, 50, 50),
+                subtle_bg: Rgba::rgb(51, 51, 51),
+                subtle_hover_bg: Rgba::rgb(61, 61, 61),
+                border: Rgba::rgb(61, 61, 61),
+                border_strong: Rgba::rgb(97, 97, 97),
+                text_primary: Rgba::rgb(245, 245, 245),
+                text_secondary: Rgba::rgb(210, 210, 210),
+                text_muted: Rgba::rgb(168, 168, 168),
+                accent: Rgba::rgb(76, 194, 255),
+                accent_hover: Rgba::rgb(111, 208, 255),
+                accent_soft: Rgba::from_rgba(76, 194, 255, 0.14),
+                accent_fg: Rgba::rgb(32, 31, 30),
+                warning: Rgba::rgb(252, 225, 0),
+                warning_soft: Rgba::from_rgba(252, 225, 0, 0.14),
+                danger: Rgba::rgb(241, 112, 123),
+                danger_soft: Rgba::from_rgba(241, 112, 123, 0.14),
             },
         }
     }
 }
 
-/// Метрики компактного окна Настроек (логические DIP / pt).
+/// Metrics for the compact Settings window (logical DIP / pt) on Fluent 2's 4px grid.
 pub struct SettingsLayoutMetrics;
 
 impl SettingsLayoutMetrics {
     pub const WIDTH: f32 = 460.0;
-    /// Includes the DICTATE NOW card + System paths line (Windows Settings).
+    /// Includes the Dictate now card + System paths line (Windows Settings).
     pub const HEIGHT: f32 = 690.0;
     pub const PAD_X: f32 = 16.0;
-    pub const PAD_Y: f32 = 14.0;
-    pub const CARD_GAP: f32 = 10.0;
-    pub const CARD_RADIUS: f32 = 12.0;
-    pub const CONTROL_RADIUS: f32 = 8.0;
-    pub const KEYCAP_RADIUS: f32 = 6.0;
+    pub const PAD_Y: f32 = 16.0;
+    pub const CARD_GAP: f32 = 12.0;
+    pub const CARD_RADIUS: f32 = 8.0;
+    pub const CONTROL_RADIUS: f32 = 4.0;
+    pub const KEYCAP_RADIUS: f32 = 4.0;
 }
 
-/// Метрики двухблочного окна Импорта (логические DIP / pt).
+/// Metrics for the two-section Import window (logical DIP / pt).
 pub struct ImportLayoutMetrics;
 
 impl ImportLayoutMetrics {
     pub const WIDTH: f32 = 590.0;
     pub const HEIGHT: f32 = 456.0;
     pub const PAD_X: f32 = 16.0;
-    pub const PAD_Y: f32 = 14.0;
+    pub const PAD_Y: f32 = 16.0;
     pub const CARD_GAP: f32 = 12.0;
-    pub const CARD_RADIUS: f32 = 12.0;
-    pub const CONTROL_RADIUS: f32 = 8.0;
+    pub const CARD_RADIUS: f32 = 8.0;
+    pub const CONTROL_RADIUS: f32 = 4.0;
 }
 
 /// Состояние сглаженной 7-полосной волны для плавающего оверлея.
@@ -286,8 +286,16 @@ mod tests {
                 "secondary text contrast too low for {mode:?}"
             );
             assert!(
+                p.text_muted.contrast_ratio(p.card_bg) >= 4.5,
+                "muted text contrast too low for {mode:?}"
+            );
+            assert!(
                 p.accent_fg.contrast_ratio(p.accent) >= 4.5,
                 "accent foreground contrast too low for {mode:?}"
+            );
+            assert!(
+                p.accent.contrast_ratio(p.card_bg) >= 4.5,
+                "accent contrast against surface too low for {mode:?}"
             );
         }
     }

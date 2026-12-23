@@ -251,7 +251,7 @@ impl OverlayWaveState {
         self.tick = 0;
     }
 
-    /// Обновляет высоты полос с быстрой атакой и плавным спадом на 33 мс тике.
+    /// Updates высоты полос с быстрой атакой и плавным спадом на 33 мс тике.
     pub fn step(&mut self, level_rms: f32) {
         self.tick = self.tick.wrapping_add(1);
         let level = level_rms.clamp(0.0, 1.0);

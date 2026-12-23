@@ -174,7 +174,7 @@ mod imp {
                     }
                     return Err("Could not read the clipboard".into());
                 }
-                // Сохраняем стандартные переносимые форматы и зарегистрированные HGLOBAL-форматы (RTF, HTML и т.д.).
+                // Preserve standard portable formats and registered HGLOBAL formats (RTF, HTML, etc.).
                 if !matches!(format, 1..=2 | 4..=17 | 0xC000..=0xFFFF) {
                     return Err(
                         "Clipboard format cannot be preserved. The phrase is in the tray history.".into(),

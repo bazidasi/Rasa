@@ -28,7 +28,7 @@ impl LogLevel {
     }
 }
 
-/// Принимает только технические события. Данные речи, буфера обмена и строки драйверов сюда не передаются.
+/// Accepts technical events only. Speech, clipboard, and driver strings are not logged here.
 pub fn log_event(level: LogLevel, component: &'static str, message: impl Display) {
     let Ok(path) = paths::log_file_path() else {
         return;

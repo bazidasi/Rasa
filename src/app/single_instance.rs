@@ -111,7 +111,7 @@ mod imp {
         AlreadyRunning,
     }
 
-    /// Проверяет, запущен ли уже экземпляр приложения; при наличии — просит его показать окно настроек.
+    /// Checks whether an app instance is already running; if so asks it to show settings.
     ///
     /// Per-user identity (mutex + window class carry a SID hash) so this
     /// fork never collides with upstream dictor.exe or with the same user
@@ -164,7 +164,7 @@ mod imp {
                         notify_existing();
                         return Ok(InstanceCheck::AlreadyRunning);
                     }
-                    Err(format!("Не удалось проверить запуск Диктора. {error}"))
+                    Err(format!("Failed to check whether Rasa is already running. {error}"))
                 }
             }
         }
@@ -221,7 +221,7 @@ mod imp {
     }
 
     impl SingleInstanceGuard {
-        /// Регистрирует обработчик активации настроек от повторного запуска приложения.
+        /// Registers the settings-activation handler for repeated app launches.
         pub fn set_show_settings_handler(&self, handler: Arc<dyn Fn() + Send + Sync>) {
             if let Ok(mut guard) = SHOW_SETTINGS_CB.lock() {
                 *guard = Some(handler);
@@ -248,12 +248,12 @@ mod imp {
         AlreadyRunning,
     }
 
-    /// Проверяет, запущен ли уже экземпляр приложения; при наличии — просит его показать окно настроек.
+    /// Checks whether an app instance is already running; if so asks it to show settings.
     pub fn acquire_or_notify_existing() -> Result<InstanceCheck, String> {
         let dir = paths::app_data_dir()
-            .map_err(|e| format!("Не удалось определить каталог данных: {e}"))?;
+            .map_err(|e| format!("Failed to determine data directory: {e}"))?;
         fs::create_dir_all(&dir)
-            .map_err(|e| format!("Не удалось создать каталог данных: {e}"))?;
+            .map_err(|e| format!("Failed to create data directory: {e}"))?;
 
         let lock_path = dir.join("dictor.lock");
         let sock_path = dir.join("dictor.sock");
@@ -264,7 +264,7 @@ mod imp {
             .write(true)
             .truncate(false)
             .open(&lock_path)
-            .map_err(|e| format!("Не удалось открыть lock-файл: {e}"))?;
+            .map_err(|e| format!("Failed to open lock file: {e}"))?;
 
         let rc = unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
         if rc != 0 {
@@ -276,12 +276,12 @@ mod imp {
                 }
                 return Ok(InstanceCheck::AlreadyRunning);
             }
-            return Err(format!("Не удалось проверить запуск Диктора: {err}"));
+            return Err(format!("Failed to check whether Rasa is already running: {err}"));
         }
 
         let _ = fs::remove_file(&sock_path);
         let listener = UnixListener::bind(&sock_path)
-            .map_err(|e| format!("Не удалось создать IPC-сокет: {e}"))?;
+            .map_err(|e| format!("Failed to create IPC socket: {e}"))?;
         let stop = Arc::new(AtomicBool::new(false));
         let stop_clone = stop.clone();
 
@@ -303,7 +303,7 @@ mod imp {
                     }
                 }
             })
-            .map_err(|e| format!("Не удалось запустить поток IPC: {e}"))?;
+            .map_err(|e| format!("Failed to start IPC thread: {e}"))?;
 
         Ok(InstanceCheck::Primary(SingleInstanceGuard {
             _lock_file: lock_file,

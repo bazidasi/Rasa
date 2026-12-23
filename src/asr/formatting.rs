@@ -1,6 +1,6 @@
 use tinyasr::Word;
 
-/// Добавляет новые слова в уже собранную строку, строго соблюдая флаг `Word::join`.
+/// Adds новые слова в уже собранную строку, строго соблюдая флаг `Word::join`.
 pub fn append_words(out: &mut String, has_any: &mut bool, words: &[Word]) {
     for word in words {
         if *has_any && !word.join {

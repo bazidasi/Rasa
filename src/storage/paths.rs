@@ -26,10 +26,10 @@ pub struct AppDirStatus {
     pub primary_error: Option<String>,
 }
 
-/// Возвращает каталог хранения пользовательских данных.
-/// На Windows: `%APPDATA%\TinyASR-FA\`.
-/// На macOS: `~/Library/Application Support/TinyASR-FA/`.
-/// Никогда не использует каталог расположения исполняемого файла.
+/// Returns the user data storage directory.
+/// On Windows: `%APPDATA%\TinyASR-FA\`.
+/// On macOS: `~/Library/Application Support/TinyASR-FA/`.
+/// Never uses the executable file location.
 pub fn app_data_dir() -> io::Result<PathBuf> {
     #[cfg(target_os = "windows")]
     {
@@ -183,7 +183,7 @@ pub fn unix_time_ms() -> u64 {
         .as_millis() as u64
 }
 
-/// Атомарная запись файла через временный файл в той же директории.
+/// Atomically writes a file via a temporary file in the same directory.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     // Reuse the startup ensure: migrate + create the app dir first (on fresh
     // machines the parent may not exist yet and the first write would fail

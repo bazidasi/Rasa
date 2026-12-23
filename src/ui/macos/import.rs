@@ -106,7 +106,7 @@ impl ImportWindow {
                 false,
             )
         };
-        window.setTitle(&NSString::from_str("Диктор — Распознавание файла"));
+        window.setTitle(&NSString::from_str("Rasa — Распознавание fileа"));
         unsafe { window.setReleasedWhenClosed(false) };
         window.center();
         style_window_chrome(&window, &current_palette(mtm));
@@ -139,7 +139,7 @@ impl ImportWindow {
 
         add_styled_label(
             &drop_inner,
-            "Перетащите аудиофайл сюда или выберите на диске",
+            "Перетащите аудиоfile сюда или выберите на диске",
             rect(48.0, 10.0, 326.0, 20.0),
             13.0,
             true,
@@ -149,7 +149,7 @@ impl ImportWindow {
         );
         add_styled_label(
             &drop_inner,
-            "Поддержка WAV, MP3, M4A, OGG, FLAC, OPUS, WEBM",
+            "Supports WAV, MP3, M4A, OGG, FLAC, OPUS, WEBM",
             rect(48.0, 31.0, 326.0, 18.0),
             11.5,
             false,
@@ -160,7 +160,7 @@ impl ImportWindow {
         let choose_tx = actions.clone();
         let choose_btn = DictorButtonView::new(
             rect(cw - 166.0, 14.0, 130.0, 32.0),
-            "Выбрать файл…",
+            "Choose file…",
             MacButtonStyle::Primary,
             None,
             Box::new(move || {
@@ -171,7 +171,7 @@ impl ImportWindow {
         );
         drop_inner.addSubview(&choose_btn);
 
-        add_styled_label(&card_top, "Язык", rect(12.0, 86.0, 48.0, 22.0), 13.0, false, true, false, mtm);
+        add_styled_label(&card_top, "Language", rect(12.0, 86.0, 48.0, 22.0), 13.0, false, true, false, mtm);
         let lang_labels = LanguageMode::all()
             .into_iter()
             .map(|l| language_segment_label(l).to_string())
@@ -188,7 +188,7 @@ impl ImportWindow {
         let cancel_tx = actions.clone();
         let cancel_btn = DictorButtonView::new(
             rect(cw - 122.0, 82.0, 110.0, 30.0),
-            "Отменить",
+            "Cancel",
             MacButtonStyle::Secondary,
             None,
             Box::new(move || {
@@ -203,7 +203,7 @@ impl ImportWindow {
         card_top.addSubview(&progress_bar);
         let status_label = add_styled_label(
             &card_top,
-            "Ожидает аудиофайл",
+            "Ожидает аудиоfile",
             rect(12.0, 128.0, cw - 24.0, 18.0),
             11.5,
             false,
@@ -264,7 +264,7 @@ impl ImportWindow {
         let save_tx = actions;
         let save_btn = DictorButtonView::new(
             rect(cw - 152.0, 218.0, 140.0, 32.0),
-            "Сохранить TXT…",
+            "Save TXT…",
             MacButtonStyle::Primary,
             Some(MacIconKind::Save),
             Box::new(move || {
@@ -345,15 +345,15 @@ impl ImportWindow {
                 *self.text.borrow_mut() = text.clone();
                 self.text_view.setString(&NSString::from_str(&text));
                 self.progress(100);
-                self.report("Готово. Текст можно скопировать или сохранить.");
+                self.report("Done. Текст можно скопировать или сохранить.");
             }
             Ok(Some(_)) => {
                 self.progress(100);
-                self.report("Речь в файле не найдена.");
+                self.report("Речь в fileе не найдена.");
             }
             Ok(None) => {
                 self.progress(0);
-                self.report("Распознавание отменено.");
+                self.report("Recognition canceled.");
             }
             Err(error) => {
                 self.progress(0);
@@ -426,10 +426,10 @@ fn save_transcript(path: &Path, text: &str) -> Result<(), String> {
             if error.kind() == std::io::ErrorKind::AlreadyExists {
                 "Файл уже существует. Выберите другое имя для TXT.".into()
             } else {
-                format!("Не удалось создать TXT: {error}")
+                format!("Failed to создать TXT: {error}")
             }
         })?;
     file.write_all(text.as_bytes())
         .and_then(|()| file.sync_all())
-        .map_err(|error| format!("Не удалось записать TXT: {error}"))
+        .map_err(|error| format!("Failed to записать TXT: {error}"))
 }

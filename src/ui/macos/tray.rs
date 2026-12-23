@@ -166,7 +166,7 @@ fn rebuild_menu(
 
     add_item(
         menu,
-        "Настройки…",
+        "Settings…",
         CMD_OPEN_SETTINGS,
         target,
         true,
@@ -175,7 +175,7 @@ fn rebuild_menu(
     );
     add_item(
         menu,
-        "Распознать аудиофайл…",
+        "Распознать аудиоfile…",
         CMD_IMPORT_AUDIO,
         target,
         true,
@@ -244,7 +244,7 @@ fn rebuild_menu(
     );
     add_item(
         menu,
-        "Пауза перехвата",
+        "Pause перехвата",
         CMD_TOGGLE_PAUSE,
         target,
         true,
@@ -252,7 +252,7 @@ fn rebuild_menu(
         mtm,
     );
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    add_item(menu, "Выход", CMD_EXIT, target, true, false, mtm);
+    add_item(menu, "Quit", CMD_EXIT, target, true, false, mtm);
 }
 
 pub struct TrayController {
@@ -283,7 +283,7 @@ impl TrayController {
         let status_item = status_bar.statusItemWithLength(NSVariableStatusItemLength);
         if let Some(button) = status_item.button(mtm) {
             button.setImage(Some(&icon_idle));
-            let tip = NSString::from_str("Диктор — Готов к диктовке");
+            let tip = NSString::from_str("Rasa — Готов к диктовке");
             button.setToolTip(Some(&tip));
         }
 
@@ -327,16 +327,16 @@ impl TrayController {
             IconState::Idle => {
                 if has_badge {
                     let tip = match self.shared.borrow().update_status.available_target() {
-                        Some(target) => format!("Диктор — Доступно обновление {}", target.tag),
-                        None => "Диктор — Обновление...".to_string(),
+                        Some(target) => format!("Rasa — Доступно обновление {}", target.tag),
+                        None => "Rasa — Обновление...".to_string(),
                     };
                     (&self.icon_idle_update, tip)
                 } else {
-                    (&self.icon_idle, format!("Диктор — Нажмите {hotkey_label}"))
+                    (&self.icon_idle, format!("Rasa — Нажмите {hotkey_label}"))
                 }
             }
-            IconState::Listening => (&self.icon_listening, "Диктор — Идёт запись...".to_string()),
-            IconState::Paused => (&self.icon_paused, "Диктор — Перехват на паузе".to_string()),
+            IconState::Listening => (&self.icon_listening, "Rasa — Идёт запись...".to_string()),
+            IconState::Paused => (&self.icon_paused, "Rasa — Перехват на паузе".to_string()),
         };
         if let Some(button) = self.status_item.button(self.mtm) {
             button.setImage(Some(image));

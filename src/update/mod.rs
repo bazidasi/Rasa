@@ -15,7 +15,7 @@ use crate::storage::paths;
 pub const REPO_URL: &str = "https://github.com/Nassami1/dictor-fa";
 pub const CHECK_INTERVAL_MS: u64 = 24 * 60 * 60 * 1000;
 
-/// Тройка стабильной семантической версии `MAJOR.MINOR.PATCH`.
+/// Stable semantic version triple `MAJOR.MINOR.PATCH`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SemVer {
     pub major: u32,
@@ -29,7 +29,7 @@ impl fmt::Display for SemVer {
     }
 }
 
-/// Возвращает текущую скомпилированную версию из `Cargo.toml`.
+/// Returns the current compiled version from `Cargo.toml`.
 pub fn current_version() -> SemVer {
     parse_semver(env!("CARGO_PKG_VERSION")).unwrap_or(SemVer {
         major: 0,
@@ -38,7 +38,7 @@ pub fn current_version() -> SemVer {
     })
 }
 
-/// Возвращает имя целевого релизного артефакта для текущей ОС.
+/// Returns the target release artifact name for the current OS.
 pub fn current_asset_name() -> &'static str {
     #[cfg(target_os = "windows")]
     {
@@ -54,8 +54,8 @@ pub fn current_asset_name() -> &'static str {
     }
 }
 
-/// Разбирает стабильную версию вида `vX.Y.Z` или `X.Y.Z`.
-/// Пререлизы и суффиксы (`-beta`, `-rc1`, `+build`) намеренно отклоняются.
+/// Parses a stable version like `vX.Y.Z` or `X.Y.Z`.
+/// Pre-releases and suffixes (`-beta`, `-rc1`, `+build`) are intentionally rejected.
 pub fn parse_semver(raw: &str) -> Option<SemVer> {
     let trimmed = raw.trim();
     let no_prefix = trimmed
@@ -83,7 +83,7 @@ pub fn parse_semver(raw: &str) -> Option<SemVer> {
     })
 }
 
-/// Извлекает тег `vX.Y.Z` и `SemVer` из URL редиректа GitHub Releases (`/releases/tag/vX.Y.Z`).
+/// Extracts `vX.Y.Z` tag and `SemVer` from a GitHub Releases redirect URL (`/releases/tag/vX.Y.Z`).
 pub fn parse_release_tag_from_url(url: &str) -> Option<(String, SemVer)> {
     let clean = url
         .split(['?', '#'])
@@ -101,7 +101,7 @@ pub fn parse_release_tag_from_url(url: &str) -> Option<(String, SemVer)> {
     Some((tag.to_string(), ver))
 }
 
-/// Находит SHA-256 (64 hex-символа в нижнем регистре) для `asset_name` в содержимом `SHA256SUMS.txt`.
+/// Finds SHA-256 (64 lowercase hex chars) for `asset_name` in `SHA256SUMS.txt` content.
 pub fn parse_sha256sums(content: &str, asset_name: &str) -> Option<String> {
     for raw_line in content.lines() {
         let line = raw_line.trim();
@@ -125,18 +125,18 @@ pub fn parse_sha256sums(content: &str, asset_name: &str) -> Option<String> {
     None
 }
 
-/// Определяет, пора ли выполнять автоматическую фоновую проверку (интервал >= 24ч).
+/// Determines whether it's time for an automatic background check (interval >= 24h).
 pub fn is_check_due(auto_check: bool, last_check_ms: u64, now_ms: u64) -> bool {
     auto_check && (last_check_ms == 0 || now_ms.saturating_sub(last_check_ms) >= CHECK_INTERVAL_MS)
 }
 
-/// Определяет, находится ли путь macOS на смонтированном `.dmg` (`/Volumes/...`) или в App Translocation.
+/// Determines whether a macOS path is on a mounted `.dmg` (`/Volumes/...`) or in App Translocation.
 pub fn is_macos_readonly_or_translocated(path: &Path) -> bool {
     let s = path.to_string_lossy();
     s.starts_with("/Volumes/") || s.contains("/AppTranslocation/")
 }
 
-/// Описание доступного стабильного релиза на GitHub Releases.
+/// Description of an available stable release on GitHub Releases.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReleaseTarget {
     pub tag: String,
@@ -162,7 +162,7 @@ pub fn build_release_target(tag: String, version: SemVer) -> ReleaseTarget {
     }
 }
 
-/// Подготовленное и проверенное по SHA-256 обновление во временном staging-каталоге.
+/// Update prepared and SHA-256-verified in a temporary staging directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StagedUpdate {
     pub version: SemVer,
@@ -173,7 +173,7 @@ pub struct StagedUpdate {
     pub target_path: PathBuf,
 }
 
-/// Текущее состояние подсистемы обновлений для координатора и UI.
+/// Current update subsystem state for coordinator and UI.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum UpdateStatus {
     #[default]
@@ -246,18 +246,18 @@ impl UpdateStatus {
     pub fn tray_menu_label(&self) -> Option<String> {
         match self {
             UpdateStatus::Available(target) => {
-                Some(format!("Доступно обновление {} — Обновить", target.tag))
+                Some(format!("Update available {} — Update", target.tag))
             }
             UpdateStatus::Downloading { version, .. } => match self.download_percent() {
-                Some(pct) => Some(format!("Загрузка обновления v{version} ({pct}%)…")),
-                None => Some(format!("Загрузка обновления v{version}…")),
+                Some(pct) => Some(format!("Downloading update v{version} ({pct}%)…")),
+                None => Some(format!("Downloading update v{version}…")),
             },
             UpdateStatus::WaitingForIdle(target) => Some(format!(
-                "Обновление {} готово — ожидание простоя…",
+                "Update {} ready — waiting for idle…",
                 target.tag
             )),
             UpdateStatus::Applying { version } => {
-                Some(format!("Установка обновления v{version}…"))
+                Some(format!("Installing update v{version}…"))
             }
             _ => None,
         }
@@ -266,13 +266,13 @@ impl UpdateStatus {
     pub fn settings_status_text(&self) -> String {
         let cur = current_version();
         match self {
-            UpdateStatus::Idle => format!("Версия v{cur}"),
-            UpdateStatus::Checking { .. } => format!("Версия v{cur} — проверка обновлений…"),
+            UpdateStatus::Idle => format!("Version v{cur}"),
+            UpdateStatus::Checking { .. } => format!("Version v{cur} — checking for updates…"),
             UpdateStatus::UpToDate { current_version } => {
-                format!("Установлена последняя версия v{current_version}")
+                format!("Latest version installed v{current_version}")
             }
             UpdateStatus::Available(target) => {
-                format!("Версия v{cur} — доступно обновление {}", target.tag)
+                format!("Version v{cur} — update available {}", target.tag)
             }
             UpdateStatus::Downloading {
                 version,
@@ -284,30 +284,30 @@ impl UpdateStatus {
                     Some(total) if *total > 0 => {
                         let pct = (received_bytes.saturating_mul(100) / *total).min(100);
                         let tot_mb = *total as f64 / (1024.0 * 1024.0);
-                        format!("Загрузка v{version}: {pct}% ({rx_mb:.1} / {tot_mb:.1} МиБ)")
+                        format!("Downloading v{version}: {pct}% ({rx_mb:.1} / {tot_mb:.1} MiB)")
                     }
-                    _ => format!("Загрузка v{version}: {rx_mb:.1} МиБ…"),
+                    _ => format!("Downloading v{version}: {rx_mb:.1} MiB…"),
                 }
             }
             UpdateStatus::WaitingForIdle(target) => format!(
-                "Обновление {} скачано — ожидание завершения диктовки/импорта…",
+                "Update {} downloaded — waiting for dictation/import to finish…",
                 target.tag
             ),
             UpdateStatus::Applying { version } => {
-                format!("Применение обновления v{version} и перезапуск…")
+                format!("Applying update v{version} and restarting…")
             }
             UpdateStatus::SavedToDownloads { version, path } => format!(
-                "v{version} сохранена в Загрузки: {}",
+                "v{version} saved to Downloads: {}",
                 path.file_name()
                     .and_then(|n| n.to_str())
-                    .unwrap_or("файл")
+                    .unwrap_or("file")
             ),
-            UpdateStatus::Error { message, .. } => format!("Ошибка: {message}"),
+            UpdateStatus::Error { message, .. } => format!("Error: {message}"),
         }
     }
 }
 
-/// Аргументы режима `--apply-update` (trampoline-подмена).
+/// Arguments for `--apply-update` mode (trampoline replacement).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApplyArgs {
     pub pid: u32,
@@ -319,7 +319,7 @@ pub struct ApplyArgs {
     pub version_tag: Option<String>,
 }
 
-/// Аргументы режима `--cleanup-update` (очистка резервной копии после старта новой версии).
+/// Arguments for `--cleanup-update` mode (cleanup backup after new version starts).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CleanupArgs {
     pub helper_pid: u32,
@@ -328,7 +328,7 @@ pub struct CleanupArgs {
     pub updated_version: Option<String>,
 }
 
-/// Режим запуска бинарника из аргументов командной строки.
+/// Binary launch mode from command-line arguments.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdateCliMode {
     Normal,
@@ -340,10 +340,10 @@ fn next_arg_value(args: &[String], idx: &mut usize, flag: &str) -> Result<String
     *idx += 1;
     args.get(*idx)
         .cloned()
-        .ok_or_else(|| format!("Отсутствует значение для аргумента {flag}"))
+        .ok_or_else(|| format!("Missing value for argument {flag}"))
 }
 
-/// Разбирает служебные флаги обновления из `std::env::args()`.
+/// Parses update service flags from `std::env::args()`.
 pub fn parse_cli_mode(args: &[String]) -> Result<UpdateCliMode, String> {
     let has_apply = args.iter().any(|a| a == "--apply-update");
     let has_cleanup = args.iter().any(|a| a == "--cleanup-update");
@@ -351,7 +351,7 @@ pub fn parse_cli_mode(args: &[String]) -> Result<UpdateCliMode, String> {
         return Ok(UpdateCliMode::Normal);
     }
     if has_apply && has_cleanup {
-        return Err("Несовместимые флаги обновления".into());
+        return Err("Incompatible update flags".into());
     }
 
     if has_apply {
@@ -373,7 +373,7 @@ pub fn parse_cli_mode(args: &[String]) -> Result<UpdateCliMode, String> {
                     let raw = next_arg_value(args, &mut i, "--pid")?;
                     pid = Some(
                         raw.parse::<u32>()
-                            .map_err(|_| format!("Некорректный --pid: {raw}"))?,
+                            .map_err(|_| format!("Invalid --pid: {raw}"))?,
                     );
                 }
                 "--target" => target = Some(PathBuf::from(next_arg_value(args, &mut i, "--target")?)),
@@ -388,10 +388,10 @@ pub fn parse_cli_mode(args: &[String]) -> Result<UpdateCliMode, String> {
         }
 
         return Ok(UpdateCliMode::ApplyUpdate(ApplyArgs {
-            pid: pid.ok_or("Не указан --pid")?,
-            target: target.ok_or("Не указан --target")?,
-            staged: staged.ok_or("Не указан --staged")?,
-            staging_dir: staging_dir.ok_or("Не указан --staging")?,
+            pid: pid.ok_or("Missing --pid")?,
+            target: target.ok_or("Missing --target")?,
+            staged: staged.ok_or("Missing --staged")?,
+            staging_dir: staging_dir.ok_or("Missing --staging")?,
             elevated,
             autostart_enabled,
             version_tag,
@@ -411,7 +411,7 @@ pub fn parse_cli_mode(args: &[String]) -> Result<UpdateCliMode, String> {
                 let raw = next_arg_value(args, &mut i, "--helper-pid")?;
                 helper_pid = Some(
                     raw.parse::<u32>()
-                        .map_err(|_| format!("Некорректный --helper-pid: {raw}"))?,
+                        .map_err(|_| format!("Invalid --helper-pid: {raw}"))?,
                 );
             }
             "--bak" => bak_path = Some(PathBuf::from(next_arg_value(args, &mut i, "--bak")?)),
@@ -427,9 +427,9 @@ pub fn parse_cli_mode(args: &[String]) -> Result<UpdateCliMode, String> {
     }
 
     Ok(UpdateCliMode::CleanupUpdate(CleanupArgs {
-        helper_pid: helper_pid.ok_or("Не указан --helper-pid")?,
-        bak_path: bak_path.ok_or("Не указан --bak")?,
-        staging_dir: staging_dir.ok_or("Не указан --staging")?,
+        helper_pid: helper_pid.ok_or("Missing --helper-pid")?,
+        bak_path: bak_path.ok_or("Missing --bak")?,
+        staging_dir: staging_dir.ok_or("Missing --staging")?,
         updated_version,
     }))
 }
@@ -456,7 +456,7 @@ pub enum UpdateUiEvent {
     DownloadReady(Result<StagedUpdate, String>),
 }
 
-/// Управляет выделенным фоновым потоком `tinyasr-updater`.
+/// Manages the dedicated `tinyasr-updater` background thread.
 pub struct UpdateHandle {
     tx: Sender<UpdateCommand>,
     cancel_download: Arc<AtomicBool>,

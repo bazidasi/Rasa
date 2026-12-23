@@ -49,7 +49,7 @@ pub fn ns_color(c: Rgba) -> Retained<NSColor> {
     NSColor::colorWithSRGBRed_green_blue_alpha(c.r as f64, c.g as f64, c.b as f64, c.a as f64)
 }
 
-/// Определяет текущую светлую или тёмную тему macOS по `effectiveAppearance`.
+/// Determines текущую светлую или тёмную тему macOS по `effectiveAppearance`.
 pub fn detect_macos_theme(mtm: MainThreadMarker) -> ThemeMode {
     let app = NSApplication::sharedApplication(mtm);
     let appearance: Retained<AnyObject> = unsafe { msg_send![&*app, effectiveAppearance] };
@@ -260,7 +260,7 @@ define_class!(
                     cb(Ok(paths.into_iter().next().unwrap()));
                     true
                 } else {
-                    cb(Err("Перетащите один аудиофайл.".into()));
+                    cb(Err("Перетащите один аудиоfile.".into()));
                     false
                 }
             } else {

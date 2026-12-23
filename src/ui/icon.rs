@@ -5,12 +5,12 @@ pub enum IconState {
     Paused,
 }
 
-/// Генерирует 32x32 прямой (non-premultiplied) RGBA буфер иконки состояния.
+/// Generates a 32x32 straight (non-premultiplied) RGBA state icon buffer.
 pub fn render_status_rgba(state: IconState) -> Vec<u8> {
     render_status_rgba_with_badge(state, false)
 }
 
-/// Генерирует 32x32 прямой (non-premultiplied) RGBA буфер иконки состояния с опциональной точкой обновления.
+/// Generates a 32x32 straight (non-premultiplied) RGBA state icon buffer with optional update dot.
 pub fn render_status_rgba_with_badge(state: IconState, update_available: bool) -> Vec<u8> {
     const SIZE: usize = 32;
     let mut rgba = vec![0_u8; SIZE * SIZE * 4];
@@ -40,7 +40,7 @@ pub fn render_status_rgba_with_badge(state: IconState, update_available: bool) -
                 continue;
             }
 
-            // 3 вертикальные полоски звуковой волны внутри круга (знак голосовой диктовки)
+            // 3 vertical sound-wave bars inside the circle (voice dictation mark)
             let in_bar_left = (8..=10).contains(&x) && (12..=19).contains(&y);
             let in_bar_mid = (14..=17).contains(&x) && (7..=24).contains(&y);
             let in_bar_right = (21..=23).contains(&x) && (11..=20).contains(&y);
@@ -107,12 +107,12 @@ mod imp {
         unsafe { LoadIconW(Some(instance), PCWSTR(101_usize as *const u16)) }.unwrap_or_default()
     }
 
-    /// Программно генерирует 32x32 ARGB HICON без внешних `.ico` файлов.
+    /// Programmatically generates a 32x32 ARGB HICON without external `.ico` files.
     pub fn create_status_icon(state: IconState) -> Result<HICON, String> {
         create_status_icon_with_badge(state, false)
     }
 
-    /// Программно генерирует 32x32 ARGB HICON с опциональной точкой обновления.
+    /// Programmatically generates a 32x32 ARGB HICON with optional update dot.
     pub fn create_status_icon_with_badge(
         state: IconState,
         update_available: bool,
@@ -181,12 +181,12 @@ mod imp {
 
     use super::{IconState, render_status_rgba_with_badge};
 
-    /// Создаёт Retina-иконку `NSImage` (18x18 pt из 32x32 RGBA) для строки меню macOS.
+    /// Creates a Retina `NSImage` icon (18x18 pt from 32x32 RGBA) for macOS menu bar.
     pub fn create_macos_status_image(state: IconState) -> Result<Retained<NSImage>, String> {
         create_macos_status_image_with_badge(state, false)
     }
 
-    /// Создаёт Retina-иконку `NSImage` (18x18 pt) с опциональной точкой обновления.
+    /// Creates a Retina `NSImage` icon (18x18 pt) with optional update dot.
     pub fn create_macos_status_image_with_badge(
         state: IconState,
         update_available: bool,
@@ -223,7 +223,7 @@ mod imp {
                 32,
             )
         }
-        .ok_or("Не удалось создать NSBitmapImageRep для иконки")?;
+        .ok_or("Failed to create NSBitmapImageRep for icon")?;
 
         let ptr = rep.bitmapData();
         if ptr.is_null() {

@@ -141,7 +141,7 @@ impl Default for HotkeyBinding {
     fn default() -> Self {
         #[cfg(target_os = "macos")]
         {
-            // На macOS по умолчанию Option + Command (⌥ + ⌘).
+            // On macOS the default is Option + Command (⌥ + ⌘).
             Self {
                 modifiers: vec![ModifierKey::LWin, ModifierKey::LAlt],
                 key: None,
@@ -259,11 +259,11 @@ pub fn vk_label(vk: u32) -> String {
     }
 }
 
-/// Переводит macOS Carbon `CGKeyCode` (`kVK_*`) в канонический виртуальный код клавиши.
+/// Converts macOS Carbon `CGKeyCode` (`kVK_*`) to a canonical virtual key code.
 #[cfg(any(target_os = "macos", test))]
 pub fn macos_keycode_to_vk(keycode: u16) -> Option<u32> {
     let vk = match keycode {
-        // Модификаторы macOS
+        // macOS modifiers
         0x37 => VK_LWIN,     // kVK_Command
         0x36 => VK_RWIN,     // kVK_RightCommand
         0x3A => VK_LMENU,    // kVK_Option
@@ -274,14 +274,14 @@ pub fn macos_keycode_to_vk(keycode: u16) -> Option<u32> {
         0x3C => VK_RSHIFT,   // kVK_RightShift
         0x39 => VK_CAPITAL,  // kVK_CapsLock
 
-        // Специальные клавиши
+        // Special keys
         0x35 => VK_ESCAPE, // kVK_Escape
         0x31 => VK_SPACE,  // kVK_Space
         0x30 => VK_TAB,    // kVK_Tab
         0x24 | 0x4C => VK_RETURN, // kVK_Return / kVK_ANSI_KeypadEnter
         0x33 => VK_BACK,   // kVK_Delete (Backspace)
 
-        // Буквы A-Z (физические ANSI-коды, независимые от раскладки)
+        // Letters A-Z (physical ANSI codes, layout-independent)
         0x00 => b'A' as u32,
         0x0B => b'B' as u32,
         0x08 => b'C' as u32,
@@ -309,7 +309,7 @@ pub fn macos_keycode_to_vk(keycode: u16) -> Option<u32> {
         0x10 => b'Y' as u32,
         0x06 => b'Z' as u32,
 
-        // Цифры 0-9
+        // Digits 0-9
         0x1D => b'0' as u32,
         0x12 => b'1' as u32,
         0x13 => b'2' as u32,
@@ -321,7 +321,7 @@ pub fn macos_keycode_to_vk(keycode: u16) -> Option<u32> {
         0x1C => b'8' as u32,
         0x19 => b'9' as u32,
 
-        // Функциональные клавиши F1-F20
+        // Function keys F1-F20
         0x7A => VK_F1,
         0x78 => VK_F1 + 1,
         0x63 => VK_F1 + 2,
@@ -348,7 +348,7 @@ pub fn macos_keycode_to_vk(keycode: u16) -> Option<u32> {
     Some(vk)
 }
 
-/// Обратный перевод канонического VK-кода в macOS `CGKeyCode` для проверки залипших клавиш.
+/// Reverse-maps a canonical VK code to macOS `CGKeyCode` for stuck-key checks.
 #[cfg(any(target_os = "macos", test))]
 pub fn vk_to_macos_keycode(vk: u32) -> Option<u16> {
     let code = match vk {

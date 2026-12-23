@@ -51,7 +51,7 @@ impl HistoryStore {
         paths::atomic_write(path, &json)
     }
 
-    /// Добавляет непустую фразу в начало списка (хранится максимум 10 записей).
+    /// Adds a non-empty phrase to the front of the list (keeps at most 10 entries).
     pub fn push_phrase(&mut self, text: &str, language: Option<String>) -> bool {
         if text.trim().is_empty() {
             return false;
@@ -95,11 +95,11 @@ mod tests {
         assert!(store.items.is_empty());
 
         for i in 1..=15 {
-            assert!(store.push_phrase(&format!("Фраза {i}"), Some("fa".into())));
+            assert!(store.push_phrase(&format!("Phrase {i}"), Some("fa".into())));
         }
         assert_eq!(store.items.len(), MAX_HISTORY_ITEMS);
-        assert_eq!(store.items[0].text, "Фраза 15");
-        assert_eq!(store.items[9].text, "Фраза 6");
+        assert_eq!(store.items[0].text, "Phrase 15");
+        assert_eq!(store.items[9].text, "Phrase 6");
     }
 
     #[test]
@@ -114,12 +114,12 @@ mod tests {
         let path = dir.join("history.json");
 
         let mut store = HistoryStore::default();
-        store.push_phrase("Привет мир.", Some("fa".into()));
+        store.push_phrase("Hello world.", Some("fa".into()));
         store.save_to(&path).expect("save history");
 
         let loaded = HistoryStore::load_from(&path);
         assert_eq!(loaded.items.len(), 1);
-        assert_eq!(loaded.items[0].text, "Привет мир.");
+        assert_eq!(loaded.items[0].text, "Hello world.");
 
         let _ = fs::remove_dir_all(dir);
     }

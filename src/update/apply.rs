@@ -19,7 +19,7 @@ use crate::update::{ApplyArgs, CleanupArgs, ReleaseTarget, StagedUpdate, parse_s
 #[cfg(target_os = "macos")]
 use crate::update::is_macos_readonly_or_translocated;
 
-/// Результат запуска процесса применения обновления.
+/// Result of launching the update-apply process.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ApplyLaunchOutcome {
     TrampolineStarted,
@@ -27,7 +27,7 @@ pub enum ApplyLaunchOutcome {
     CancelledByUser,
 }
 
-/// Скачивает `SHA256SUMS.txt` и артефакт, проверяет SHA-256 и готовит staging.
+/// Downloads `SHA256SUMS.txt` and the artifact, verifies SHA-256, and prepares staging.
 pub fn download_and_stage<F>(
     target: &ReleaseTarget,
     cancel: &AtomicBool,
@@ -42,7 +42,7 @@ where
         paths::unix_time_ms()
     ));
     fs::create_dir_all(&staging_dir)
-        .map_err(|e| format!("Не удалось создать временный каталог обновления: {e}"))?;
+        .map_err(|e| format!("Failed to create temporary update directory: {e}"))?;
 
     let result = stage_inner(target, &staging_dir, cancel, &mut on_progress);
     if result.is_err() {
@@ -63,7 +63,7 @@ where
     let sums_text = download_text(&target.checksums_url, cancel)?;
     let expected_sha256 = parse_sha256sums(&sums_text, &target.asset_name).ok_or_else(|| {
         format!(
-            "В файле SHA256SUMS.txt не найдена запись для {}",
+            "No entry found for {} in SHA256SUMS.txt",
             target.asset_name
         )
     })?;
@@ -77,23 +77,23 @@ where
 
     let size = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
     if size == 0 {
-        return Err("Скачанный файл обновления оказался пустым".into());
+        return Err("Downloaded update file is empty".into());
     }
 
     fs::rename(&part_path, &artifact_path)
-        .map_err(|e| format!("Не удалось подготовить скачанный файл: {e}"))?;
+        .map_err(|e| format!("Failed to prepare downloaded file: {e}"))?;
 
     let actual_sha256 = compute_file_sha256(&artifact_path)?;
     if actual_sha256 != expected_sha256 {
         return Err(format!(
-            "Контрольная сумма SHA-256 не совпала (ожидалось {expected_sha256}, получено {actual_sha256})"
+            "SHA-256 checksum mismatch (expected {expected_sha256}, got {actual_sha256})"
         ));
     }
 
     #[cfg(target_os = "windows")]
     let (staged_app_path, target_path) = {
         let exe = std::env::current_exe()
-            .map_err(|e| format!("Не удалось определить путь к текущему exe: {e}"))?;
+            .map_err(|e| format!("Failed to determine current exe path: {e}"))?;
         (artifact_path.clone(), exe)
     };
 
@@ -101,19 +101,19 @@ where
     let (staged_app_path, target_path) = {
         let extract_dir = staging_dir.join("extracted");
         fs::create_dir_all(&extract_dir)
-            .map_err(|e| format!("Не удалось создать каталог распаковки: {e}"))?;
+            .map_err(|e| format!("Failed to create extraction directory: {e}"))?;
         let unzip = Command::new("/usr/bin/ditto")
             .args(["-xk"])
             .arg(&artifact_path)
             .arg(&extract_dir)
             .output()
-            .map_err(|e| format!("Не удалось запустить ditto для распаковки: {e}"))?;
+            .map_err(|e| format!("Failed to run ditto for extraction: {e}"))?;
         if !unzip.status.success() {
-            return Err("Не удалось распаковать архив Dictor-macos-arm64.zip".into());
+            return Err("Failed to extract Dictor-macos-arm64.zip".into());
         }
         let app_dir = extract_dir.join("Dictor.app");
         if !app_dir.join("Contents/MacOS/dictor").is_file() {
-            return Err("В распакованном архиве отсутствует Dictor.app/Contents/MacOS/dictor".into());
+            return Err("Extracted archive is missing Dictor.app/Contents/MacOS/dictor".into());
         }
         verify_macos_bundle(&app_dir)?;
         let current_bundle =
@@ -137,7 +137,7 @@ where
     })
 }
 
-/// Проверяет права записи в каталог через создание и удаление временного probe-файла.
+/// Checks directory write access by creating and removing a temporary probe file.
 pub fn is_dir_writable(dir: &Path) -> bool {
     let probe = dir.join(format!(
         ".dictor-write-probe-{}-{}.tmp",
@@ -154,10 +154,10 @@ pub fn is_dir_writable(dir: &Path) -> bool {
     }
 }
 
-/// Копирует проверенный артефакт в папку «Загрузки», не перезаписывая существующие файлы.
+/// Copies the verified artifact to the Downloads folder without overwriting existing files.
 pub fn copy_to_downloads(src: &Path, desired_name: &str) -> Result<PathBuf, String> {
     let dir = downloads_dir()?;
-    fs::create_dir_all(&dir).map_err(|e| format!("Не удалось открыть папку «Загрузки»: {e}"))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed to open Downloads folder: {e}"))?;
 
     let mut dest = dir.join(desired_name);
     if dest.exists() {
@@ -181,18 +181,18 @@ pub fn copy_to_downloads(src: &Path, desired_name: &str) -> Result<PathBuf, Stri
         }
     }
 
-    fs::copy(src, &dest).map_err(|e| format!("Не удалось сохранить файл в «Загрузки»: {e}"))?;
+    fs::copy(src, &dest).map_err(|e| format!("Failed to save file to Downloads: {e}"))?;
     let _ = reveal_file_in_file_manager(&dest);
     Ok(dest)
 }
 
-/// Переносит/копирует `staged` в `target` с сохранением резервной копии `bak` на том же томе.
+/// Moves/copies `staged` to `target`, keeping a backup `bak` on the same volume.
 pub fn swap_file_with_backup(target: &Path, staged: &Path, bak: &Path) -> Result<(), String> {
     let target_dir = target
         .parent()
-        .ok_or_else(|| "Некорректный целевой путь без родительской папки".to_string())?;
+        .ok_or_else(|| "Invalid target path with no parent directory".to_string())?;
     fs::create_dir_all(target_dir)
-        .map_err(|e| format!("Не удалось подготовить целевую папку: {e}"))?;
+        .map_err(|e| format!("Failed to prepare target directory: {e}"))?;
 
     let tmp_new = target_dir.join(format!(
         ".dictor-new-{}-{}.tmp",
@@ -206,14 +206,14 @@ pub fn swap_file_with_backup(target: &Path, staged: &Path, bak: &Path) -> Result
         copy_dir_recursive(staged, &tmp_new)?;
     } else {
         fs::copy(staged, &tmp_new)
-            .map_err(|e| format!("Не удалось скопировать новую версию в целевую папку: {e}"))?;
+            .map_err(|e| format!("Failed to copy new version to target directory: {e}"))?;
     }
 
     if target.exists()
         && let Err(err) = retry_io(25, Duration::from_millis(200), || fs::rename(target, bak))
     {
         let _ = remove_path_any(&tmp_new);
-        return Err(format!("Не удалось создать резервную копию {target:?}: {err}"));
+        return Err(format!("Failed to create backup {target:?}: {err}"));
     }
 
     if let Err(err) = retry_io(25, Duration::from_millis(200), || {
@@ -221,13 +221,13 @@ pub fn swap_file_with_backup(target: &Path, staged: &Path, bak: &Path) -> Result
     }) {
         let _ = remove_path_any(&tmp_new);
         let _ = restore_backup(target, bak);
-        return Err(format!("Не удалось установить новую версию {target:?}: {err}"));
+        return Err(format!("Failed to install new version {target:?}: {err}"));
     }
 
     Ok(())
 }
 
-/// Восстанавливает предыдущую рабочую версию из `bak` на место `target`.
+/// Restores the previous working version from `bak` to `target`.
 pub fn restore_backup(target: &Path, bak: &Path) -> Result<(), String> {
     if !bak.exists() {
         return Ok(());
@@ -236,10 +236,10 @@ pub fn restore_backup(target: &Path, bak: &Path) -> Result<(), String> {
         let _ = retry_io(15, Duration::from_millis(150), || remove_path_any(target));
     }
     retry_io(15, Duration::from_millis(150), || fs::rename(bak, target))
-        .map_err(|e| format!("Не удалось восстановить резервную копию: {e}"))
+        .map_err(|e| format!("Failed to restore backup: {e}"))
 }
 
-/// Заменяет файл с помощью `swap_file_with_backup` и откатывает `.bak`, если запуск `launch_fn` не удался.
+/// Replaces a file using `swap_file_with_backup` and rolls back `.bak` if `launch_fn` fails.
 pub fn apply_and_verify_with_launcher<F>(
     target: &Path,
     staged: &Path,
@@ -254,15 +254,15 @@ where
         let rollback_res = restore_backup(target, bak);
         return match rollback_res {
             Ok(()) => Err(format!(
-                "{err}. Предыдущая версия автоматически восстановлена из резервной копии."
+                "{err}. Previous version was automatically restored from backup."
             )),
-            Err(rb_err) => Err(format!("{err}. Ошибка отката: {rb_err}")),
+            Err(rb_err) => Err(format!("{err}. Rollback error: {rb_err}")),
         };
     }
     Ok(())
 }
 
-/// Удаляет временную резервную копию и staging-каталог.
+/// Removes the temporary backup and staging directory.
 pub fn cleanup_artifacts(bak_path: &Path, staging_dir: &Path) {
     if bak_path.exists() {
         let _ = retry_io(15, Duration::from_millis(200), || remove_path_any(bak_path));
@@ -351,15 +351,15 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
             .arg(src)
             .arg(dst)
             .output()
-            .map_err(|e| format!("Ошибка запуска ditto: {e}"))?;
+            .map_err(|e| format!("Failed to start ditto: {e}"))?;
         if out.status.success() {
             return Ok(());
         }
-        Err("ditto не смог скопировать Dictor.app".into())
+        Err("ditto failed to copy Dictor.app".into())
     }
     #[cfg(not(target_os = "macos"))]
     {
-        copy_dir_std(src, dst).map_err(|e| format!("Ошибка копирования каталога: {e}"))
+        copy_dir_std(src, dst).map_err(|e| format!("Directory copy error: {e}"))
     }
 }
 
@@ -379,7 +379,7 @@ fn copy_dir_std(src: &Path, dst: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Запускает trampoline-процесс подмены с учётом прав записи и платформы.
+/// Launches the replacement trampoline process, accounting for write access and platform.
 pub fn prepare_and_launch_apply(
     staged: &StagedUpdate,
     autostart_enabled: bool,
@@ -395,11 +395,11 @@ pub fn prepare_and_launch_apply(
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         let _ = (staged, autostart_enabled);
-        Err("Самообновление не поддерживается на этой платформе".into())
+        Err("Self-update is not supported on this platform".into())
     }
 }
 
-/// Точка входа служебного режима `--apply-update`.
+/// Entry point for the `--apply-update` service mode.
 pub fn run_apply_update_mode(args: &ApplyArgs) -> i32 {
     log_event(
         LogLevel::Info,
@@ -423,7 +423,7 @@ pub fn run_apply_update_mode(args: &ApplyArgs) -> i32 {
         }
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         {
-            Err("Платформа не поддерживается".to_string())
+            Err("Platform is not supported".to_string())
         }
     };
 
@@ -439,7 +439,7 @@ pub fn run_apply_update_mode(args: &ApplyArgs) -> i32 {
     0
 }
 
-/// Точка входа служебного режима `--cleanup-update`.
+/// Entry point for the `--cleanup-update` service mode.
 pub fn run_cleanup_update_mode(args: &CleanupArgs) {
     wait_for_pid_exit(args.helper_pid, Duration::from_secs(6));
     cleanup_artifacts(&args.bak_path, &args.staging_dir);
@@ -498,13 +498,13 @@ fn check_child_quick_health(child: &mut Child) -> Result<(), String> {
         match child.try_wait() {
             Ok(Some(status)) if !status.success() => {
                 return Err(format!(
-                    "Обновлённый бинарник завершился сразу после запуска (код {:?})",
+                    "Updated binary exited immediately after launch (code {:?})",
                     status.code()
                 ));
             }
             Ok(Some(_)) => return Ok(()),
             Ok(None) => thread::sleep(Duration::from_millis(50)),
-            Err(e) => return Err(format!("Не удалось проверить запуск новой версии: {e}")),
+            Err(e) => return Err(format!("Failed to verify launch of new version: {e}")),
         }
     }
     Ok(())
@@ -516,7 +516,7 @@ fn show_trampoline_error(msg: &str) {
         use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
         use windows::core::PCWSTR;
 
-        let title: Vec<u16> = "Диктор — Ошибка обновления"
+        let title: Vec<u16> = "Rasa — Update error"
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
@@ -532,7 +532,7 @@ fn show_trampoline_error(msg: &str) {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        eprintln!("Диктор — Ошибка обновления: {msg}");
+        eprintln!("Rasa — Update error: {msg}");
     }
 }
 
@@ -635,7 +635,7 @@ mod windows_imp {
             ..Default::default()
         };
         unsafe { ShellExecuteExW(&mut sei) }
-            .map_err(|e| format!("Отмена или ошибка повышения прав UAC: {e}"))
+            .map_err(|e| format!("UAC elevation canceled or failed: {e}"))
     }
 
     pub fn prepare_and_launch_apply(
@@ -645,7 +645,7 @@ mod windows_imp {
         let target_dir = staged
             .target_path
             .parent()
-            .ok_or("Не удалось определить папку приложения")?;
+            .ok_or("Failed to determine application folder")?;
 
         if is_dir_writable(target_dir) {
             let args = build_apply_arg_list(staged, autostart_enabled, false);
@@ -653,7 +653,7 @@ mod windows_imp {
                 .args(&args)
                 .creation_flags(CREATE_NO_WINDOW.0)
                 .spawn()
-                .map_err(|e| format!("Не удалось запустить помощник обновления: {e}"))?;
+                .map_err(|e| format!("Failed to start update helper: {e}"))?;
             return Ok(ApplyLaunchOutcome::TrampolineStarted);
         }
 
@@ -672,7 +672,7 @@ mod windows_imp {
         let target_dir = args
             .target
             .parent()
-            .ok_or("Отсутствует родительский каталог целевого exe")?;
+            .ok_or("Target exe has no parent directory")?;
         let file_name = args
             .target
             .file_name()
@@ -698,7 +698,7 @@ mod windows_imp {
             let mut child = Command::new(new_exe)
                 .args(&cleanup_args)
                 .spawn()
-                .map_err(|e| format!("Не удалось запустить обновлённый файл: {e}"))?;
+                .map_err(|e| format!("Failed to launch updated file: {e}"))?;
             check_child_quick_health(&mut child)
         })
     }
@@ -736,11 +736,11 @@ mod macos_imp {
             .args(["--verify", "--deep", "--strict"])
             .arg(app_dir)
             .output()
-            .map_err(|e| format!("Не удалось запустить codesign: {e}"))?;
+            .map_err(|e| format!("Failed to run codesign: {e}"))?;
         if out.status.success() {
             Ok(())
         } else {
-            Err("Проверка подписи codesign для нового Dictor.app не пройдена".into())
+            Err("codesign signature check failed for new Dictor.app".into())
         }
     }
 
@@ -781,15 +781,15 @@ mod macos_imp {
         let alert = NSAlert::new(mtm);
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&NSString::from_str(&format!(
-            "Установить обновление Диктора {tag} в «Программы»?"
+            "Install Rasa update {tag} to Applications?"
         )));
         alert.setInformativeText(&NSString::from_str(
-            "Приложение запущено из образа диска (.dmg) или временной папки. \
-             Установить новую версию в /Applications/Dictor.app или сохранить архив в Загрузки?",
+            "The app is running from a disk image (.dmg) or temporary folder. \
+             Install the new version to /Applications/Dictor.app or save the archive to Downloads?",
         ));
-        alert.addButtonWithTitle(&NSString::from_str("Установить в Программы"));
-        alert.addButtonWithTitle(&NSString::from_str("Сохранить в Загрузки"));
-        alert.addButtonWithTitle(&NSString::from_str("Отмена"));
+        alert.addButtonWithTitle(&NSString::from_str("Install to Applications"));
+        alert.addButtonWithTitle(&NSString::from_str("Save to Downloads"));
+        alert.addButtonWithTitle(&NSString::from_str("Cancel"));
         match alert.runModal() {
             1000 => ReadonlyChoice::InstallApplications,
             1001 => ReadonlyChoice::SaveDownloads,
@@ -823,7 +823,7 @@ mod macos_imp {
 
         let target_parent = effective_target
             .parent()
-            .ok_or("Не удалось определить каталог установки Dictor.app")?;
+            .ok_or("Failed to determine Dictor.app install directory")?;
         if !is_dir_writable(target_parent) {
             let name = format!("Dictor-macos-arm64-{}.zip", staged.tag);
             let saved = copy_to_downloads(&staged.artifact_path, &name)?;
@@ -849,7 +849,7 @@ mod macos_imp {
             cmd.arg("--autostart");
         }
         cmd.spawn()
-            .map_err(|e| format!("Не удалось запустить помощник обновления: {e}"))?;
+            .map_err(|e| format!("Failed to start update helper: {e}"))?;
         Ok(ApplyLaunchOutcome::TrampolineStarted)
     }
 
@@ -857,7 +857,7 @@ mod macos_imp {
         let target_parent = args
             .target
             .parent()
-            .ok_or("Отсутствует родительский каталог для Dictor.app")?;
+            .ok_or("Dictor.app has no parent directory")?;
         let bak_path = target_parent.join(format!(".Dictor.app.bak.{}", std::process::id()));
 
         let (old_adhoc, old_cdhash) = if args.target.exists() {
@@ -892,9 +892,9 @@ mod macos_imp {
             }
             let out = open_cmd
                 .output()
-                .map_err(|e| format!("Не удалось запустить обновлённый Dictor.app: {e}"))?;
+                .map_err(|e| format!("Failed to launch updated Dictor.app: {e}"))?;
             if !out.status.success() {
-                return Err("macOS open вернул ошибку при запуске обновлённого Dictor.app".into());
+                return Err("macOS open returned an error when launching updated Dictor.app".into());
             }
             Ok(())
         })

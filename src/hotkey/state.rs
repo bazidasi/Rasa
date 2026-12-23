@@ -57,7 +57,7 @@ pub struct KeyInputEvent {
     pub now_ms: u64,
 }
 
-/// Чистый детерминированный автомат обработки горячей клавиши (без Win32 зависимостей).
+/// Pure deterministic hotkey state machine (no Win32 dependencies).
 pub struct HotkeyStateMachine {
     binding: HotkeyBinding,
     mode: TriggerMode,
@@ -129,9 +129,9 @@ impl HotkeyStateMachine {
         self.wait_release_after_cancel = self.any_binding_key_pressed();
     }
 
-    /// Периодический тик таймера: переводит `RecordingHoldPending` -> `RecordingPushToTalk`
-    /// по достижении порога удержания (250 мс по умолчанию), даже если пользователь ещё не отпустил клавишу.
-    /// Возвращает команду запуска записи при пересечении порога (tap < порога не запускает ничего).
+    /// Periodic timer tick: moves `RecordingHoldPending` -> `RecordingPushToTalk`
+    /// when the hold threshold is reached (250 ms by default), even if the key is still held.
+    /// Returns a start-record command when the threshold is crossed (tap below threshold starts nothing).
     pub fn on_tick(&mut self, now_ms: u64) -> Option<HotkeyCommand> {
         if let DictationPhase::RecordingHoldPending { started_at_ms } = self.phase
             && now_ms.saturating_sub(started_at_ms) >= self.hold_threshold_ms
@@ -273,7 +273,7 @@ impl HotkeyStateMachine {
             };
         }
 
-        // Esc отменяет активную диктовку в любом состоянии записи.
+        // Esc cancels active dictation in any recording state.
         if ev.vk == VK_ESCAPE
             && matches!(
                 self.phase,
@@ -294,7 +294,7 @@ impl HotkeyStateMachine {
             };
         }
 
-        // Нажатие клавиши: проверяем совпадение с целевой комбинацией.
+        // Key press: check whether it matches the target combination.
         if self.paused || self.wait_release_after_cancel {
             return HookOutcome::pass();
         }
@@ -303,7 +303,7 @@ impl HotkeyStateMachine {
             return HookOutcome::pass();
         }
 
-        // Повтор автоповтора клавиши, когда мы уже в состоянии записи, просто глотается при необходимости.
+        // Key-repeat while already recording is swallowed when needed.
         match self.phase {
             DictationPhase::Idle => match self.mode {
                 // Hybrid: do NOT start yet. Wait for the hold threshold; a
@@ -404,7 +404,7 @@ impl HotkeyStateMachine {
         }
     }
 
-    /// Проверяет, удовлетворена ли сейчас вся комбинация хоткея нажатыми клавишами.
+    /// Checks whether the full hotkey combination is currently satisfied by pressed keys.
     fn is_combo_active(&self) -> bool {
         self.combo_active_for(&self.binding) || self.combo_active_for(&fallback_binding())
     }
@@ -435,7 +435,7 @@ impl HotkeyStateMachine {
         any_mod || key
     }
 
-    /// Логика подавления меню «Пуск» и нежелательного ввода основной клавиши.
+    /// Logic for suppressing the Start menu and unwanted main-key input.
     fn decide_win_suppression(&mut self, trigger_vk: u32) -> (bool, bool) {
         let is_win_vk = matches!(trigger_vk, VK_LWIN | VK_RWIN);
 
@@ -444,14 +444,14 @@ impl HotkeyStateMachine {
             return (true, false);
         }
 
-        // Если триггером стала не-Win клавиша (например, Ctrl при уже зажатом Win),
-        // Win_Down уже ушёл системе — нужен маскирующий сигнал от открытия «Пуска».
+        // If a non-Win key triggered it (e.g. Ctrl while Win is already held),
+        // Win_Down already reached the system — a masking signal is needed to prevent Start menu opening.
         let win_already_down = [VK_LWIN, VK_RWIN].into_iter().any(|vk| {
             self.pressed_vks.contains(&vk)
                 && self.binding.modifiers.iter().any(|key| key.matches_vk(vk))
         });
 
-        // Если назначена основная (не-модификаторная) клавиша, например Space или F9, подавляем её ввод в окно.
+        // If a main (non-modifier) key is assigned, e.g. Space or F9, suppress its input to the window.
         if self.binding.key == Some(trigger_vk) || fallback_binding().key == Some(trigger_vk) {
             self.suppressed_vks.insert(trigger_vk);
             return (true, win_already_down);
@@ -461,7 +461,7 @@ impl HotkeyStateMachine {
     }
 }
 
-/// Удобная обёртка вызова `on_tick(ev.now_ms)` перед обработкой отпускания в `on_key`.
+/// Convenience wrapper that calls `on_tick(ev.now_ms)` before handling key release in `on_key`.
 impl HotkeyStateMachine {
     pub fn handle(&mut self, ev: KeyInputEvent) -> HookOutcome {
         let is_down = ev.is_down;
@@ -579,15 +579,15 @@ mod tests {
     fn win_first_masks_start_menu_and_single_win_passes_through() {
         let mut sm = HotkeyStateMachine::new(ctrl_win_binding(), TriggerMode::Hybrid, 250);
 
-        // Одиночный Win должен свободно проходить к Windows
+        // A lone Win key must pass through to Windows
         let solo_down = sm.handle(key(VK_LWIN, true, 10));
         let solo_up = sm.handle(key(VK_LWIN, false, 60));
         assert!(!solo_down.suppress_key);
         assert!(!solo_up.suppress_key);
         assert_eq!(solo_down.command, None);
 
-        // Win нажат раньше Ctrl на 15 мс -> включаем mask_win_start_menu
-        // (Hybrid: запись стартует только после порога удержания).
+        // Win pressed 15 ms before Ctrl -> enable mask_win_start_menu
+        // (Hybrid: recording starts only after the hold threshold).
         let win_down = sm.handle(key(VK_LWIN, true, 100));
         assert!(!win_down.suppress_key);
         let ctrl_down = sm.handle(key(VK_LCONTROL, true, 115));
@@ -637,13 +637,13 @@ mod tests {
         .normalized();
         let mut sm = HotkeyStateMachine::new(binding, TriggerMode::Hybrid, 250);
 
-        // Правый Option не активирует левый Option + Command
+        // Right Option does not activate Left Option + Command
         sm.handle(key(VK_RMENU, true, 10));
         assert_eq!(sm.handle(key(VK_LWIN, true, 20)), HookOutcome::pass());
         sm.handle(key(VK_LWIN, false, 30));
         sm.handle(key(VK_RMENU, false, 40));
 
-        // Левый Option + Левый Command: Hybrid ждёт порог, затем старт; отпускание финализирует.
+        // Left Option + Left Command: Hybrid waits for threshold, then starts; release finalizes.
         assert_eq!(sm.handle(key(VK_LMENU, true, 100)).command, None);
         assert_eq!(sm.handle(key(VK_LWIN, true, 120)).command, None);
         assert_eq!(sm.on_tick(400), Some(HotkeyCommand::StartRecording));

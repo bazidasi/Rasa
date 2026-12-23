@@ -30,7 +30,7 @@ pub fn sync_autostart(enabled: bool) -> io::Result<()> {
         );
         if status.is_err() {
             return Err(io::Error::other(format!(
-                "Не удалось открыть ключ реестра автозапуска: {status:?}"
+                "Failed to open autostart registry key: {status:?}"
             )));
         }
 
@@ -51,19 +51,19 @@ pub fn sync_autostart(enabled: bool) -> io::Result<()> {
             );
             if set_st.is_err() {
                 Err(io::Error::other(format!(
-                    "Ошибка записи значения автозапуска: {set_st:?}"
+                    "Failed to write autostart value: {set_st:?}"
                 )))
             } else {
                 Ok(())
             }
         } else {
             let del_st = RegDeleteValueW(hkey, PCWSTR(val_name_w.as_ptr()));
-            // ERROR_FILE_NOT_FOUND (2) при отключении уже отсутствующего ключа — норма.
+            // ERROR_FILE_NOT_FOUND (2) when disabling an already missing key is normal.
             if del_st.is_ok() || del_st.0 == 2 {
                 Ok(())
             } else {
                 Err(io::Error::other(format!(
-                    "Ошибка удаления значения автозапуска: {del_st:?}"
+                    "Failed to delete autostart value: {del_st:?}"
                 )))
             }
         };
@@ -116,7 +116,7 @@ pub fn build_launch_agent_plist(exe_path: &std::path::Path) -> String {
     )
 }
 
-/// Синхронизирует `~/Library/LaunchAgents/com.tinyasr.dictor.plist` для автозапуска при входе в macOS.
+/// Syncs `~/Library/LaunchAgents/com.tinyasr.dictor.plist` for launch at macOS login.
 #[cfg(target_os = "macos")]
 pub fn sync_autostart(enabled: bool) -> io::Result<()> {
     use std::fs;

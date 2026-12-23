@@ -103,16 +103,16 @@ jobs:
           name: "Dictor ${{ github.ref_name }} (Windows x64 & macOS Apple Silicon)"
           generate_release_notes: true
           body: |
-            ## Диктор (Dictor) ${{ github.ref_name }} — Windows x64 & macOS Apple Silicon
+            ## Rasa ${{ github.ref_name }} - Windows x64 & macOS Apple Silicon
 
-            Автономное десктоп-приложение на чистом **Rust** (`tinyasr` Zipformer2 `en-ru-uk` + `Silero VAD`) без Python, Electron, FFmpeg и видеокарты (**0 ГБ VRAM**).
+            Standalone desktop app in pure **Rust** (`tinyasr` Zipformer2 `en-ru-uk` + `Silero VAD`) with no Python, Electron, FFmpeg, or GPU (**0 GB VRAM**).
 
-            ### Скачать
-            - **Windows 10/11 x64:** [`rasa.exe`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/rasa.exe) — портативный единый `.exe` со встроенными весами.
-            - **macOS (Apple Silicon / arm64):** [`Dictor-macos-arm64.dmg`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Dictor-macos-arm64.dmg) или [`Dictor-macos-arm64.zip`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Dictor-macos-arm64.zip) (`Dictor.app`).
-              *Если macOS блокирует первый запуск:* без платной нотаризации Apple (при `ad-hoc` или локальной подписи) Gatekeeper блокирует файлы из браузера (на macOS 15 Sequoia+ способ «ПКМ → Открыть» больше не работает). Перетащите `Dictor.app` в `/Applications`, затем либо откройте **Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть»** (после первой попытки запуска), либо выполните в **Терминале** `xattr -dr com.apple.quarantine /Applications/Dictor.app` (подробная памятка — в файле `Как открыть на Mac.txt` внутри `.dmg`). После запуска выдайте права **«Микрофон»** и **«Универсальный доступ»** (*Accessibility*). При сборке с постоянным сертификатом из секрета `MACOS_CERT_P12` автообновления внутри приложения сохраняют доверие и выданные права без повторного сброса.
+            ### Download
+            - **Windows 10/11 x64:** [`rasa.exe`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/rasa.exe) - portable single `.exe` with bundled weights.
+            - **macOS (Apple Silicon / arm64):** [`Dictor-macos-arm64.dmg`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Dictor-macos-arm64.dmg) or [`Dictor-macos-arm64.zip`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Dictor-macos-arm64.zip) (`Dictor.app`).
+              *If macOS blocks first launch:* without paid Apple notarization (`ad-hoc` or local signing), Gatekeeper blocks browser-downloaded files (on macOS 15 Sequoia+ "Right-click -> Open" no longer works). Move `Dictor.app` to `/Applications`, then either open **System Settings -> Privacy & Security -> "Open Anyway"** (after the first launch attempt), or run in **Terminal**: `xattr -dr com.apple.quarantine /Applications/Dictor.app` (see `How to open on Mac.txt` inside the `.dmg`). After launch, grant **Microphone** and **Accessibility** permissions. Builds signed with a persistent `MACOS_CERT_P12` certificate keep in-app update trust and granted permissions.
 
-            ### Проверка и изменения
-            - Подробная история изменений: см. [`CHANGELOG.md`](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/CHANGELOG.md) и список коммитов ниже.
-            - Проверка контрольных сумм: см. `SHA256SUMS.txt`; лицензии и исходники — `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md`.
+            ### Verification and changes
+            - Full change history: see [`CHANGELOG.md`](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/CHANGELOG.md) and commit list below.
+            - Checksum verification: see `SHA256SUMS.txt`; licenses and sources: `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md`.
           files: release-assets/*

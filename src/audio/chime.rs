@@ -29,7 +29,7 @@ fn build_tone_wav(freq_start: f32, freq_end: f32, duration_ms: u32, amplitude: f
         let t = (i as f32) / (total_samples as f32);
         let freq = freq_start + (freq_end - freq_start) * t;
         phase += 2.0 * PI * freq / (sample_rate as f32);
-        // Плавная колоколообразная огибающая без щелчков
+        // Smooth bell-shaped envelope without clicks
         let env = (PI * t).sin().powf(1.4);
         let s = (phase.sin() * env * amplitude).clamp(-1.0, 1.0);
         let pcm = (s * 32767.0) as i16;
@@ -62,7 +62,7 @@ fn play_wav_bytes(bytes: &'static [u8]) {
     use objc2_app_kit::NSSound;
     use objc2_foundation::NSData;
 
-    // Удерживаем последний NSSound на главном потоке, чтобы воспроизведение не оборвалось при drop.
+    // Keep the last NSSound on the main thread so playback is not cut off on drop.
     thread_local! {
         static ACTIVE_CHIME: RefCell<Option<Retained<NSSound>>> = const { RefCell::new(None) };
     }

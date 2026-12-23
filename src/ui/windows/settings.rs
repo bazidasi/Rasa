@@ -606,7 +606,7 @@ impl SettingsWindow {
         st.invalidate();
     }
 
-    /// Проверяет очередь захвата новой горячей клавиши (вызывается по тику таймера в UI-потоке).
+    /// Checks очередь захвата новой горячей клавиши (вызывается по тику таймера в UI-потоке).
     pub fn poll_hotkey_capture(&self, rx: &mut Option<crossbeam_channel::Receiver<(u32, bool)>>) {
         let Some(receiver) = rx.as_ref() else {
             return;
@@ -1049,7 +1049,7 @@ fn paint_settings(st: &mut SettingsState) {
             draw_text(rt, &st.dictate_status, &res.fmt_caption, l.dictate_status, p.text_secondary);
         }
 
-        // Карточка 1: Диктовка
+        // Карточка 1: Dictation
         draw_card(rt, l.card_dictation, SettingsLayoutMetrics::CARD_RADIUS, &p);
         let sec1 = RectF::xywh(l.card_dictation.left + 12.0, l.card_dictation.top + 8.0, 200.0, 16.0);
         draw_text(rt, "Dictation", &res.fmt_section, sec1, p.text_secondary);

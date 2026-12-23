@@ -196,7 +196,7 @@ impl SettingsWindow {
                 false,
             )
         };
-        window.setTitle(&NSString::from_str("Диктор — Настройки"));
+        window.setTitle(&NSString::from_str("Rasa — Settings"));
         unsafe { window.setReleasedWhenClosed(false) };
         window.center();
         style_window_chrome(&window, &current_palette(mtm));
@@ -221,7 +221,7 @@ impl SettingsWindow {
         // Шапка с логотипом-волной и адаптивным статусом Accessibility
         let badge = DictorBadgeView::new(rect(pad, 12.0, 32.0, 32.0), mtm);
         content.addSubview(&badge);
-        add_styled_label(&content, "Диктор", rect(pad + 42.0, 9.0, 200.0, 20.0), 15.5, true, false, false, mtm);
+        add_styled_label(&content, "Rasa", rect(pad + 42.0, 9.0, 200.0, 20.0), 15.5, true, false, false, mtm);
         let lbl_banner = add_styled_label(&content, "", rect(pad + 42.0, 29.0, cw - 42.0, 16.0), 11.5, false, true, false, mtm);
 
         let lbl_ax_status = add_styled_label(&content, "", rect(pad, 50.0, 290.0, 26.0), 11.0, false, true, true, mtm);
@@ -253,7 +253,7 @@ impl SettingsWindow {
         );
         content.addSubview(&btn_ax_open);
 
-        // Карточка 1: Диктовка
+        // Карточка 1: Dictation
         let card1 = DictorCardView::new(rect(pad, 82.0, cw, 142.0), r_card, mtm);
         content.addSubview(&card1);
         add_styled_label(&card1, "ДИКТОВКА", rect(12.0, 8.0, 200.0, 16.0), 11.0, true, true, false, mtm);
@@ -283,7 +283,7 @@ impl SettingsWindow {
                         let (tx, rx) = unbounded();
                         MacosEventTap::set_capture_channel(Some(tx));
                         let _ = HOTKEY_CAPTURE_RX.lock().map(|mut g| *g = Some(rx));
-                        st.btn_hotkey.set_title("Отмена (Esc)");
+                        st.btn_hotkey.set_title("Cancel (Esc)");
                         st.keycaps_view.set_caps(Vec::new(), true);
                     } else {
                         st.capturing_hotkey = false;
@@ -320,7 +320,7 @@ impl SettingsWindow {
         );
         card1.addSubview(&seg_mode);
 
-        add_styled_label(&card1, "Язык", rect(12.0, 103.0, 68.0, 24.0), 13.0, false, true, false, mtm);
+        add_styled_label(&card1, "Language", rect(12.0, 103.0, 68.0, 24.0), 13.0, false, true, false, mtm);
         let slot_lang = state_slot.clone();
         let lang_labels = LanguageMode::all()
             .into_iter()
@@ -343,7 +343,7 @@ impl SettingsWindow {
         );
         card1.addSubview(&seg_lang);
 
-        // Карточка 2: Микрофон
+        // Карточка 2: Microphone
         let card2 = DictorCardView::new(rect(pad, 234.0, cw, 96.0), r_card, mtm);
         content.addSubview(&card2);
         add_styled_label(&card2, "МИКРОФОН", rect(12.0, 8.0, 200.0, 16.0), 11.0, true, true, false, mtm);
@@ -352,7 +352,7 @@ impl SettingsWindow {
         let target_mic = target.clone();
         let sel_mic = DictorSelectorView::new(
             rect(12.0, 28.0, cw - 24.0, 30.0),
-            "Системный по умолчанию",
+            "Системный by default",
             Box::new(move |view, event| {
                 if let Some(st_rc) = slot_mic.borrow().as_ref() {
                     let st = st_rc.borrow();
@@ -378,7 +378,7 @@ impl SettingsWindow {
                 if let Some(st_rc) = slot_test.borrow().as_ref() {
                     let mut st = st_rc.borrow_mut();
                     st.mic_testing = !st.mic_testing;
-                    st.btn_mic_test.set_title(if st.mic_testing { "Стоп" } else { "Проверить" });
+                    st.btn_mic_test.set_title(if st.mic_testing { "Stop" } else { "Проверить" });
                     st.btn_mic_test.set_style(if st.mic_testing {
                         MacButtonStyle::Primary
                     } else {
@@ -437,7 +437,7 @@ impl SettingsWindow {
         let slot3 = state_slot.clone();
         let sw_autostart = make_switch(
             79.0,
-            "Запускать при входе в систему (LaunchAgent)",
+            "Start at login (LaunchAgent)",
             initial_config.autostart,
             Box::new(move |on| {
                 if let Some(rc) = slot3.borrow().as_ref() {
@@ -450,7 +450,7 @@ impl SettingsWindow {
         let slot4 = state_slot.clone();
         let sw_auto_updates = make_switch(
             104.0,
-            "Автоматически проверять обновления",
+            "Automatically check for updates",
             initial_config.auto_check_updates,
             Box::new(move |on| {
                 if let Some(rc) = slot4.borrow().as_ref() {
@@ -528,7 +528,7 @@ impl SettingsWindow {
         let slot_exit = state_slot.clone();
         let btn_exit = DictorButtonView::new(
             rect(w - pad - 208.0, 516.0, 92.0, 32.0),
-            "Выход",
+            "Quit",
             MacButtonStyle::GhostDanger,
             None,
             Box::new(move || {
@@ -788,7 +788,7 @@ fn build_mic_menu(
         item
     };
 
-    let def_item = make_item("Системный по умолчанию", 0, st.config.input_device_id.is_none());
+    let def_item = make_item("Системный by default", 0, st.config.input_device_id.is_none());
     menu.addItem(&def_item);
     for (i, dev) in st.devices.iter().enumerate() {
         let checked = st.config.input_device_id.as_deref() == Some(dev.id.as_str());
@@ -804,7 +804,7 @@ fn selected_mic_label(st: &SettingsState) -> String {
     {
         return dev.name.clone();
     }
-    "Системный по умолчанию".to_string()
+    "Системный by default".to_string()
 }
 
 fn emit_config_update(st: &SettingsState) {
@@ -846,7 +846,7 @@ fn sync_ax_status(st: &mut SettingsState) {
 fn sync_controls_from_state(st: &mut SettingsState) {
     let banner_text = if st.config.first_run_completed {
         format!(
-            "Автономная диктовка • Нажмите {} в любом поле ввода",
+            "Autoномная диктовка • Нажмите {} в любом поле ввода",
             st.config.hotkey.display_label()
         )
     } else {
@@ -895,7 +895,7 @@ fn sync_update_controls(st: &SettingsState) {
     }
     let (btn_text, btn_enabled) = match &st.update_status {
         UpdateStatus::Available(target) => (format!("Обновить {}", target.tag), true),
-        UpdateStatus::Checking { .. } => ("Проверка…".to_string(), false),
+        UpdateStatus::Checking { .. } => ("Test…".to_string(), false),
         UpdateStatus::Downloading { .. } => ("Загрузка…".to_string(), false),
         UpdateStatus::WaitingForIdle(_) => ("Ожидание…".to_string(), false),
         UpdateStatus::Applying { .. } => ("Перезапуск…".to_string(), false),

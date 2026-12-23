@@ -17,7 +17,7 @@ pub fn split_https_url(url: &str) -> Result<(&str, u16, &str), String> {
     }
     let (host, port) = match authority.rsplit_once(':') {
         Some((h, p)) if !h.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => {
-            let port = p.parse::<u16>().map_err(|_| "Некорректный порт URL")?;
+            let port = p.parse::<u16>().map_err(|_| "Invalid URL port")?;
             (h, port)
         }
         _ => (authority, 443),
@@ -160,7 +160,7 @@ mod imp {
                 )
             };
         }
-        let handle = WinHttpHandle::new(ptr, "Не удалось инициализировать WinHTTP")?;
+        let handle = WinHttpHandle::new(ptr, "Failed to инициализировать WinHTTP")?;
         unsafe {
             let _ = WinHttpSetTimeouts(handle.0, 10_000, 10_000, 15_000, 30_000);
         }
@@ -243,7 +243,7 @@ mod imp {
                 &mut size,
                 &mut idx,
             )
-            .map_err(|e| format!("Не удалось прочитать код ответа HTTP: {e}"))?;
+            .map_err(|e| format!("Failed to прочитать код ответа HTTP: {e}"))?;
         }
         Ok(status)
     }
@@ -254,7 +254,7 @@ mod imp {
         let host_w = wide_null(host);
         let conn = WinHttpHandle::new(
             unsafe { WinHttpConnect(session.0, PCWSTR(host_w.as_ptr()), port, 0) },
-            "Не удалось подключиться к GitHub",
+            "Failed to подключиться к GitHub",
         )?;
 
         let verb_w = wide_null("HEAD");
@@ -271,7 +271,7 @@ mod imp {
                     WINHTTP_FLAG_SECURE,
                 )
             },
-            "Не удалось создать запрос проверки версии",
+            "Failed to создать запрос проверки версии",
         )?;
 
         let disable_redirects = WINHTTP_DISABLE_REDIRECTS.to_ne_bytes();
@@ -284,7 +284,7 @@ mod imp {
             .map_err(|e| format!("WinHttpSetOption failed: {e}"))?;
 
             WinHttpSendRequest(req.0, None, None, 0, 0, 0)
-                .map_err(|e| format!("Не удалось отправить запрос к GitHub: {e}"))?;
+                .map_err(|e| format!("Failed to отправить запрос к GitHub: {e}"))?;
             WinHttpReceiveResponse(req.0, std::ptr::null_mut())
                 .map_err(|e| format!("Нет ответа от GitHub: {e}"))?;
         }
@@ -300,7 +300,7 @@ mod imp {
             }
         } else if status == 200 {
             query_option_string(req.0, WINHTTP_OPTION_URL)
-                .ok_or("Не удалось определить итоговый URL релиза")?
+                .ok_or("Failed to определить итоговый URL релиза")?
         } else {
             return Err(format!("GitHub вернул HTTP {status}"));
         };
@@ -322,7 +322,7 @@ mod imp {
         let host_w = wide_null(host);
         let conn = WinHttpHandle::new(
             unsafe { WinHttpConnect(session.0, PCWSTR(host_w.as_ptr()), port, 0) },
-            "Не удалось подключиться к серверу загрузки",
+            "Failed to подключиться к серверу загрузки",
         )?;
 
         let verb_w = wide_null("GET");
@@ -339,14 +339,14 @@ mod imp {
                     WINHTTP_FLAG_SECURE,
                 )
             },
-            "Не удалось создать запрос загрузки",
+            "Failed to создать запрос загрузки",
         )?;
 
         unsafe {
             WinHttpSendRequest(req.0, None, None, 0, 0, 0)
-                .map_err(|e| format!("Ошибка отправки запроса загрузки: {e}"))?;
+                .map_err(|e| format!("Error отправки запроса загрузки: {e}"))?;
             WinHttpReceiveResponse(req.0, std::ptr::null_mut())
-                .map_err(|e| format!("Ошибка получения ответа загрузки: {e}"))?;
+                .map_err(|e| format!("Error получения ответа загрузки: {e}"))?;
         }
 
         let status = query_status_code(req.0)?;
@@ -370,7 +370,7 @@ mod imp {
                     buf.len() as u32,
                     &mut bytes_read,
                 )
-                .map_err(|e| format!("Ошибка чтения данных загрузки: {e}"))?;
+                .map_err(|e| format!("Error чтения данных загрузки: {e}"))?;
             }
             if bytes_read == 0 {
                 break;
@@ -405,16 +405,16 @@ mod imp {
     {
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent)
-                .map_err(|e| format!("Не удалось создать папку загрузки: {e}"))?;
+                .map_err(|e| format!("Failed to создать папку загрузки: {e}"))?;
         }
         let mut file =
-            File::create(dest).map_err(|e| format!("Не удалось создать временный файл: {e}"))?;
+            File::create(dest).map_err(|e| format!("Failed to создать временный file: {e}"))?;
         let mut received: u64 = 0;
         let mut last_reported: u64 = 0;
 
         let res = perform_get_stream(url, cancel, |chunk, total| {
             file.write_all(chunk)
-                .map_err(|e| format!("Ошибка записи на диск: {e}"))?;
+                .map_err(|e| format!("Error записи на диск: {e}"))?;
             received = received.saturating_add(chunk.len() as u64);
             if received.saturating_sub(last_reported) >= 128 * 1024 || Some(received) == total {
                 last_reported = received;
@@ -425,7 +425,7 @@ mod imp {
 
         if res.is_ok() {
             file.sync_all()
-                .map_err(|e| format!("Ошибка сброса файла на диск: {e}"))?;
+                .map_err(|e| format!("Error сброса fileа на диск: {e}"))?;
             on_progress(received, Some(received));
         } else {
             drop(file);
@@ -475,12 +475,12 @@ mod imp {
         let hash_guard = HashGuard(hash);
 
         let mut file =
-            File::open(path).map_err(|e| format!("Не удалось открыть файл для SHA-256: {e}"))?;
+            File::open(path).map_err(|e| format!("Failed to открыть file для SHA-256: {e}"))?;
         let mut buf = [0_u8; 64 * 1024];
         loop {
             let n = file
                 .read(&mut buf)
-                .map_err(|e| format!("Ошибка чтения файла для SHA-256: {e}"))?;
+                .map_err(|e| format!("Error чтения fileа для SHA-256: {e}"))?;
             if n == 0 {
                 break;
             }
@@ -517,7 +517,7 @@ mod imp {
             )
         };
         if res.0 as isize <= 32 {
-            Err("Не удалось открыть страницу релиза в браузере".into())
+            Err("Failed to открыть страницу релиза в браузере".into())
         } else {
             Ok(())
         }
@@ -540,7 +540,7 @@ mod imp {
             )
         };
         if res.0 as isize <= 32 {
-            Err("Не удалось открыть проводник".into())
+            Err("Failed to открыть проводник".into())
         } else {
             Ok(())
         }
@@ -558,7 +558,7 @@ mod imp {
         }
         std::env::var_os("USERPROFILE")
             .map(|p| PathBuf::from(p).join("Downloads"))
-            .ok_or_else(|| "Не удалось определить папку «Загрузки»".into())
+            .ok_or_else(|| "Failed to определить папку «Загрузки»".into())
     }
 }
 
@@ -592,10 +592,10 @@ mod imp {
                 url,
             ])
             .output()
-            .map_err(|e| format!("Не удалось запустить curl: {e}"))?;
+            .map_err(|e| format!("Failed to запустить curl: {e}"))?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr);
-            return Err(format!("Не удалось проверить релиз: {}", err.trim()));
+            return Err(format!("Failed to проверить релиз: {}", err.trim()));
         }
         let resolved = String::from_utf8_lossy(&out.stdout).trim().to_string();
         parse_release_tag_from_url(&resolved)
@@ -610,10 +610,10 @@ mod imp {
         let out = Command::new("/usr/bin/curl")
             .args(["-fsSL", "--max-time", "20", "-A", UA, url])
             .output()
-            .map_err(|e| format!("Ошибка запуска curl: {e}"))?;
+            .map_err(|e| format!("Error запуска curl: {e}"))?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr);
-            return Err(format!("Не удалось скачать контрольные суммы: {}", err.trim()));
+            return Err(format!("Failed to скачать контрольные суммы: {}", err.trim()));
         }
         if out.stdout.len() > 256 * 1024 {
             return Err("Файл SHA256SUMS.txt слишком велик".into());
@@ -654,7 +654,7 @@ mod imp {
         let _ = split_https_url(url)?;
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent)
-                .map_err(|e| format!("Не удалось создать папку загрузки: {e}"))?;
+                .map_err(|e| format!("Failed to создать папку загрузки: {e}"))?;
         }
         let total = probe_content_length(url);
         let mut child = Command::new("/usr/bin/curl")
@@ -673,7 +673,7 @@ mod imp {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("Не удалось запустить загрузку через curl: {e}"))?;
+            .map_err(|e| format!("Failed to запустить загрузку через curl: {e}"))?;
 
         let mut last_size = 0_u64;
         loop {
@@ -703,12 +703,12 @@ mod imp {
                         let _ = stderr.read_to_string(&mut err_buf);
                     }
                     let _ = fs::remove_file(dest);
-                    return Err(format!("Ошибка скачивания файла: {}", err_buf.trim()));
+                    return Err(format!("Error скачивания fileа: {}", err_buf.trim()));
                 }
                 Ok(None) => thread::sleep(Duration::from_millis(120)),
                 Err(e) => {
                     let _ = fs::remove_file(dest);
-                    return Err(format!("Ошибка ожидания загрузки: {e}"));
+                    return Err(format!("Error ожидания загрузки: {e}"));
                 }
             }
         }
@@ -719,9 +719,9 @@ mod imp {
             .args(["-a", "256"])
             .arg(path)
             .output()
-            .map_err(|e| format!("Не удалось запустить shasum: {e}"))?;
+            .map_err(|e| format!("Failed to запустить shasum: {e}"))?;
         if !out.status.success() {
-            return Err("shasum вернул ошибку при проверке файла".into());
+            return Err("shasum вернул ошибку при проверке fileа".into());
         }
         let stdout = String::from_utf8_lossy(&out.stdout);
         let hex = stdout.split_whitespace().next().unwrap_or_default();
@@ -737,7 +737,7 @@ mod imp {
             .arg(url)
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("Не удалось открыть ссылку: {e}"))
+            .map_err(|e| format!("Failed to открыть ссылку: {e}"))
     }
 
     pub fn reveal_file_in_file_manager(path: &Path) -> Result<(), String> {
@@ -746,13 +746,13 @@ mod imp {
             .arg(path)
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("Не удалось открыть Finder: {e}"))
+            .map_err(|e| format!("Failed to открыть Finder: {e}"))
     }
 
     pub fn downloads_dir() -> Result<PathBuf, String> {
         std::env::var_os("HOME")
             .map(|h| PathBuf::from(h).join("Downloads"))
-            .ok_or_else(|| "Не удалось определить папку ~/Downloads".into())
+            .ok_or_else(|| "Failed to определить папку ~/Downloads".into())
     }
 }
 

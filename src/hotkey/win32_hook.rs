@@ -26,7 +26,7 @@ struct HookShared {
     capture_tx: Option<Sender<(u32, bool)>>,
 }
 
-/// Запускает глобальный низкоуровневый перехватчик клавиш в текущем Win32-потоке с message loop.
+/// Starts a global low-level keyboard hook in the current Win32 thread with a message loop.
 pub struct Win32KeyboardHook {
     hhook: HHOOK,
     _stop_flag: Arc<std::sync::atomic::AtomicBool>,
@@ -49,7 +49,7 @@ impl Win32KeyboardHook {
         drop(guard);
 
         let module = unsafe { GetModuleHandleW(None) }
-            .map_err(|e| format!("Не удалось получить модуль приложения: {e}"))?;
+            .map_err(|e| format!("Failed to get application module: {e}"))?;
         let hhook = unsafe {
             SetWindowsHookExW(
                 WH_KEYBOARD_LL,
@@ -58,7 +58,7 @@ impl Win32KeyboardHook {
                 0,
             )
         }
-        .map_err(|e| format!("Не удалось установить WH_KEYBOARD_LL: {e}"))?;
+        .map_err(|e| format!("Failed to install WH_KEYBOARD_LL: {e}"))?;
 
         // Lifetime is tied to the app (Win32KeyboardHook in the coordinator),
         // never to any window's visibility (task §2).
@@ -70,8 +70,8 @@ impl Win32KeyboardHook {
 
         let stop_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop_clone = stop_flag.clone();
-        // Периодический тик для перевода HoldPending -> PushToTalk ровно на пороге
-        // удержания (250 мс по умолчанию). Пересечение порога запускает запись.
+        // Periodic tick to move HoldPending -> PushToTalk exactly at the hold
+        // threshold (250 ms by default). Crossing the threshold starts recording.
         thread::Builder::new()
             .name("hotkey-tick".into())
             .spawn(move || {
@@ -146,7 +146,7 @@ impl Win32KeyboardHook {
         }
     }
 
-    /// Переключает режим захвата новой комбинации для окна настроек.
+    /// Toggles capture mode for a new key combination in the settings window.
     pub fn set_capture_channel(tx: Option<Sender<(u32, bool)>>) {
         if let Ok(mut guard) = HOOK_STATE.lock()
             && let Some(shared) = guard.as_mut()
@@ -179,8 +179,8 @@ impl Drop for Win32KeyboardHook {
     }
 }
 
-/// Инжектирует безопасный фиктивный код `0xE8` (unassigned VK), который гасит открытие меню «Пуск»,
-/// если клавиша `Win` уже успела пройти к Windows на несколько миллисекунд раньше `Ctrl`.
+/// Injects a safe dummy code `0xE8` (unassigned VK) that suppresses Start menu opening,
+/// if the `Win` key reached Windows a few milliseconds before `Ctrl`.
 fn inject_start_menu_mask() {
     let inputs = [
         INPUT {

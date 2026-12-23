@@ -42,7 +42,7 @@ thread_local! {
 }
 
 /// Динамически переключает отображение в Dock:
-/// `Regular`, пока открыты Настройки или Импорт; `Accessory` (только строка меню) в фоне.
+/// `Regular`, пока открыты Settings или Импорт; `Accessory` (только строка меню) в фоне.
 pub fn sync_dock_visibility(any_window_visible: bool, mtm: MainThreadMarker) {
     DOCK_REGULAR.with(|cell| {
         if cell.get() == any_window_visible {

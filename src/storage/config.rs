@@ -17,7 +17,7 @@ pub enum LanguageMode {
 }
 
 impl LanguageMode {
-    /// Коды языков, передаваемые в `tinyasr::Session::new`.
+    /// Language codes passed to `tinyasr::Session::new`.
     pub fn tinyasr_langs(self) -> &'static [&'static str] {
         match self {
             LanguageMode::Auto => &["fa", "en"],

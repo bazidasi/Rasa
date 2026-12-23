@@ -13,7 +13,7 @@ pub struct AsrCpuProfile {
 }
 
 impl AsrCpuProfile {
-    /// Использует до четырёх потоков и резервирует ядро, когда доступно больше одного.
+    /// Uses up to four threads and reserves one core when more than one is available.
     pub fn for_logical_cores(cores: usize) -> Self {
         let logical_cores = cores.max(1);
         let threads = logical_cores.saturating_sub(1).clamp(1, 4);
@@ -55,14 +55,14 @@ pub struct AsrEngine {
 }
 
 impl AsrEngine {
-    /// Загружает встроенные в `.exe` модели `en-fa` и `Silero VAD` в память.
+    /// Loads `en-fa` and `Silero VAD` models embedded in the `.exe` into memory.
     pub fn load_embedded() -> Result<Self, String> {
         let bytes = decompress_embedded_models()?;
         let mut models = Models::load(Files {
             asr: &bytes.asr,
             vad: &bytes.vad,
         })
-        .map_err(|e| format!("Ошибка инициализации tinyasr: {e}"))?;
+        .map_err(|e| format!("tinyasr initialization error: {e}"))?;
 
         let cpu_profile = AsrCpuProfile::detect();
         models.set_threads(cpu_profile.threads);

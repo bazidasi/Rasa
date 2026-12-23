@@ -607,7 +607,7 @@ pub fn draw_keycaps(
     }
 }
 
-/// Возвращает прямоугольники отдельных сегментов внутри сегментного контрола.
+/// Returns прямоугольники отдельных сегментов внутри сегментного контрола.
 pub fn segmented_rects(rect: RectF, count: usize) -> Vec<RectF> {
     if count == 0 {
         return Vec::new();

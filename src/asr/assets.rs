@@ -10,7 +10,7 @@ pub struct EmbeddedModelBytes {
     pub vad: Vec<u8>,
 }
 
-/// Распаковывает встроенные `.gz` модели в память (полностью офлайн).
+/// Decompresses embedded `.gz` models into memory (fully offline).
 pub fn decompress_embedded_models() -> Result<EmbeddedModelBytes, String> {
     let asr = gunzip(EN_FA_TZF_GZ, "en-fa.tzf.gz")?;
     let vad = gunzip(SILERO_VAD_ONNX_GZ, "silero_vad.onnx.gz")?;
@@ -22,6 +22,6 @@ fn gunzip(compressed: &[u8], label: &str) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(compressed.len().saturating_mul(2));
     decoder
         .read_to_end(&mut out)
-        .map_err(|e| format!("Ошибка распаковки встроенной модели {label}: {e}"))?;
+        .map_err(|e| format!("Failed to decompress embedded model {label}: {e}"))?;
     Ok(out)
 }

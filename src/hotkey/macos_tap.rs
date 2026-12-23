@@ -21,7 +21,7 @@ use crate::hotkey::binding::{
 use crate::hotkey::state::{DictationPhase, HotkeyCommand, HotkeyStateMachine, KeyInputEvent};
 use crate::storage::logger::{LogLevel, log_event};
 
-/// Тег пользовательских данных для CGEvent, посылаемых модулем вставки, чтобы tap игнорировал их.
+/// User-data tag for CGEvents sent by the paste module so the tap ignores them.
 pub const DICTOR_INJECTED_TAG: i64 = 0x4449_4354_4F52; // "DICTOR"
 
 #[link(name = "ApplicationServices", kind = "framework")]
@@ -29,12 +29,12 @@ unsafe extern "C" {
     fn AXIsProcessTrusted() -> bool;
 }
 
-/// Проверяет наличие разрешения «Универсальный доступ» (Accessibility) в macOS без модальных диалогов.
+/// Checks macOS Accessibility permission without modal dialogs.
 pub fn is_accessibility_trusted() -> bool {
     unsafe { AXIsProcessTrusted() }
 }
 
-/// Открывает раздел «Универсальный доступ» в Системных настройках macOS.
+/// Opens the Accessibility section in macOS System Settings.
 pub fn open_accessibility_settings() {
     let _ = std::process::Command::new("open")
         .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
@@ -54,7 +54,7 @@ struct HookShared {
     capture_tx: Option<Sender<(u32, bool)>>,
 }
 
-/// Глобальный перехватчик клавиатуры на macOS через `CGEventTap` с авто-подключением после выдачи прав.
+/// Global macOS keyboard hook via `CGEventTap` with auto-reconnect after permission grant.
 pub struct MacosEventTap {
     stop_flag: Arc<AtomicBool>,
     tap_thread: Option<JoinHandle<()>>,
@@ -87,13 +87,13 @@ impl MacosEventTap {
         let tap_thread = thread::Builder::new()
             .name("macos-event-tap".into())
             .spawn(move || run_event_tap_loop(tap_stop))
-            .map_err(|e| format!("Не удалось запустить поток перехвата клавиш: {e}"))?;
+            .map_err(|e| format!("Failed to start keyboard hook thread: {e}"))?;
 
         let tick_stop = stop_flag.clone();
         let tick_thread = thread::Builder::new()
             .name("hotkey-tick".into())
             .spawn(move || run_tick_loop(tick_stop))
-            .map_err(|e| format!("Не удалось запустить таймер хоткея: {e}"))?;
+            .map_err(|e| format!("Failed to start hotkey timer: {e}"))?;
 
         Ok(Self {
             stop_flag,
@@ -102,12 +102,12 @@ impl MacosEventTap {
         })
     }
 
-    /// Возвращает последнее известное состояние доверия Accessibility без лишних IPC в `tccd`.
+    /// Returns the last known Accessibility trust state without extra IPC to `tccd`.
     pub fn is_trusted_cached() -> bool {
         AX_TRUSTED.load(Ordering::Acquire)
     }
 
-    /// Обновляет и возвращает состояние доверия Accessibility.
+    /// Refreshes and returns Accessibility trust state.
     pub fn refresh_trust() -> bool {
         let trusted = is_accessibility_trusted();
         AX_TRUSTED.store(trusted, Ordering::Release);
@@ -281,8 +281,8 @@ fn run_event_tap_loop(stop: Arc<AtomicBool>) {
         rl.add_source(Some(&source), unsafe { kCFRunLoopCommonModes });
         CGEvent::tap_enable(&port, true);
 
-        // Активный цикл не опрашивает tccd на каждом тике; при отзыве прав
-        // macOS пришлёт TapDisabledByUserInput и выставит TAP_NEEDS_RESET.
+        // The active loop does not poll tccd on every tick; if permission is revoked,
+        // macOS sends TapDisabledByUserInput and sets TAP_NEEDS_RESET.
         while !stop.load(Ordering::Acquire) && !TAP_NEEDS_RESET.load(Ordering::Acquire) {
             CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, 0.5, false);
         }
@@ -301,9 +301,9 @@ fn run_event_tap_loop(stop: Arc<AtomicBool>) {
     }
 }
 
-/// Определяет нажатие/отпускание модификатора на macOS по device-dependent и общим битам `CGEventFlags`.
+/// Detects modifier press/release on macOS using device-dependent and common `CGEventFlags` bits.
 pub fn modifier_is_down_from_flags(vk: u32, raw_flags: u64) -> Option<bool> {
-    // Биты IOKit NX_DEVICEL*KEYMASK / NX_DEVICER*KEYMASK в младших 16 битах CGEventFlags.
+    // IOKit NX_DEVICEL*KEYMASK / NX_DEVICER*KEYMASK bits in the lower 16 bits of CGEventFlags.
     let (dev_bit, other_bit, generic_bit) = match vk {
         VK_LCONTROL => (0x0000_0001_u64, 0x0000_2000_u64, CGEventFlags::MaskControl.0),
         VK_RCONTROL => (0x0000_2000_u64, 0x0000_0001_u64, CGEventFlags::MaskControl.0),
@@ -322,7 +322,7 @@ pub fn modifier_is_down_from_flags(vk: u32, raw_flags: u64) -> Option<bool> {
     if (raw_flags & dev_bit) != 0 {
         Some(true)
     } else if (raw_flags & generic_bit) != 0 && (raw_flags & other_bit) == 0 {
-        // Запасная ветка для виртуальных клавиатур без device-dependent флагов.
+        // Fallback branch for virtual keyboards without device-dependent flags.
         Some(true)
     } else {
         Some(false)
@@ -415,8 +415,8 @@ unsafe extern "C-unwind" fn cg_event_tap_callback(
             if let Some(cmd) = outcome.command {
                 let _ = shared.tx.send(cmd);
             }
-            // На macOS подавляем только обычные клавиши (Esc при отмене, Space/F-клавиши и т.д.);
-            // события FlagsChanged всегда пропускаем дальше, чтобы не нарушить состояние модификаторов ОС.
+            // On macOS suppress only regular keys (Esc on cancel, Space/F-keys, etc.);
+            // always pass FlagsChanged events through so OS modifier state stays consistent.
             if !is_flags_changed {
                 suppress = outcome.suppress_key;
             }

@@ -3,7 +3,7 @@ use std::f32::consts::PI;
 pub const TARGET_SAMPLE_RATE: u32 = 16_000;
 const FILTER_RADIUS: usize = 12;
 
-/// Сводит многоканальный кадр сэмплов в моно (среднее арифметическое по каналам).
+/// Mixes a multichannel sample frame down to mono (arithmetic mean across channels).
 pub fn downmix_to_mono(interleaved: &[f32], channels: usize) -> Vec<f32> {
     if channels <= 1 {
         return interleaved.to_vec();
@@ -18,19 +18,19 @@ pub fn downmix_to_mono(interleaved: &[f32], channels: usize) -> Vec<f32> {
     mono
 }
 
-/// Вычисляет нормализованный уровень громкости (RMS) с лёгкой логарифмической компрессией `[0.0..=1.0]`.
+/// Computes a normalized loudness level (RMS) with light logarithmic compression `[0.0..=1.0]`.
 pub fn compute_visual_level(samples: &[f32]) -> f32 {
     if samples.is_empty() {
         return 0.0;
     }
     let sum_sq: f32 = samples.iter().map(|s| s * s).sum();
     let rms = (sum_sq / samples.len() as f32).sqrt();
-    // Поднимаем тихую речь (обычно 0.01..0.25 RMS) до наглядной шкалы [0..1].
+    // Lift quiet speech (typically 0.01..0.25 RMS) into a visible [0..1] scale.
     ((rms * 5.5).powf(0.7)).clamp(0.0, 1.0)
 }
 
-/// Потоковый ресемплер с произвольной частоты входного устройства (например 44100/48000/96000 Гц)
-/// в 16 000 Гц mono `f32` с использованием оконного sinc-фильтра (Lanczos-3 + антиалиасинг).
+/// Streaming resampler from an arbitrary input device rate (e.g. 44100/48000/96000 Hz)
+/// to 16,000 Hz mono `f32` using a windowed sinc filter (Lanczos-3 + anti-aliasing).
 pub struct Resampler16k {
     src_rate: u32,
     history: Vec<f32>,
@@ -155,7 +155,7 @@ mod tests {
         out.extend_from_slice(&resampler.finish());
         assert_eq!(out.len(), 16_000);
 
-        // Проверяем, что синус 440 Гц сохранил амплитуду ~1.0 в середине сигнала
+        // Verify the 440 Hz sine keeps ~1.0 amplitude in the middle of the signal
         let mid_peak = out[2000..14000]
             .iter()
             .fold(0.0_f32, |m, &x| m.max(x.abs()));

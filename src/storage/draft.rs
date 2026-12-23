@@ -68,7 +68,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("tinyasr-draft-{}", std::process::id()));
         let path = dir.join("draft.json");
         let history_path = dir.join("history.json");
-        DraftSession::checkpoint(&path, 3, "Сохранённая фраза.", Some("fa".into())).unwrap();
+        DraftSession::checkpoint(&path, 3, "Saved phrase.", Some("fa".into())).unwrap();
         let mut history = HistoryStore::default();
         assert!(
             DraftSession::recover(&path, &mut history, |_| Err(io::Error::other(
@@ -85,7 +85,7 @@ mod tests {
         assert!(!path.exists());
         assert_eq!(
             HistoryStore::load_from(&history_path).items[0].text,
-            "Сохранённая фраза."
+            "Saved phrase."
         );
         fs::remove_file(history_path).unwrap();
         fs::remove_dir(dir).unwrap();

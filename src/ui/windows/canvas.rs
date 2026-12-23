@@ -29,7 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, HRESULT, PCWSTR, s, w};
 
-use crate::ui::theme::{Rgba, SettingsLayoutMetrics, ThemeMode, ThemePalette};
+use crate::ui::theme::{CONTROL_RADIUS, Rgba, SettingsLayoutMetrics, ThemeMode, ThemePalette};
 
 /// Прямоугольник в логических DIP-координатах окна.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -532,7 +532,7 @@ pub fn draw_button(
         }
     };
 
-    let radius = SettingsLayoutMetrics::CONTROL_RADIUS;
+    let radius = CONTROL_RADIUS;
     if let (Some(fill), Some(stroke)) = (brush(rt, bg), brush(rt, border_col)) {
         let rr = rect.rounded(radius);
         unsafe {
@@ -655,14 +655,14 @@ pub fn draw_segmented(
         brush(rt, palette.subtle_bg),
         brush(rt, palette.border),
     ) {
-        let rr = rect.rounded(SettingsLayoutMetrics::CONTROL_RADIUS);
+        let rr = rect.rounded(CONTROL_RADIUS);
         unsafe {
             rt.FillRoundedRectangle(&rr, &bg);
             rt.DrawRoundedRectangle(&rr, &border, 1.0, None);
         }
     }
     if focused && !disabled {
-        draw_focus_ring(rt, rect, SettingsLayoutMetrics::CONTROL_RADIUS, palette);
+        draw_focus_ring(rt, rect, CONTROL_RADIUS, palette);
     }
 
     let rects = segmented_rects(rect, labels.len());
@@ -770,14 +770,14 @@ pub fn draw_selector(
         palette.border
     };
     if let (Some(fill), Some(stroke)) = (brush(rt, bg), brush(rt, border)) {
-        let rr = rect.rounded(SettingsLayoutMetrics::CONTROL_RADIUS);
+        let rr = rect.rounded(CONTROL_RADIUS);
         unsafe {
             rt.FillRoundedRectangle(&rr, &fill);
             rt.DrawRoundedRectangle(&rr, &stroke, 1.0, None);
         }
     }
     if focused {
-        draw_focus_ring(rt, rect, SettingsLayoutMetrics::CONTROL_RADIUS, palette);
+        draw_focus_ring(rt, rect, CONTROL_RADIUS, palette);
     }
 
     let cy = (rect.top + rect.bottom) * 0.5;

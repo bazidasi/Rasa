@@ -43,7 +43,7 @@ use super::canvas::{
     draw_segmented, draw_text, request_mouse_leave, scaled_window_size, segmented_rects,
 };
 use crate::storage::config::LanguageMode;
-use crate::ui::theme::{ImportLayoutMetrics, ThemePalette, language_segment_label};
+use crate::ui::theme::{CONTROL_RADIUS, ImportLayoutMetrics, ThemePalette, language_segment_label};
 
 const TITLE: PCWSTR = w!("Dictor-FA — File Transcription");
 
@@ -539,7 +539,7 @@ fn paint_import(st: &mut ImportState) {
             super::canvas::brush(rt, p.card_bg),
             super::canvas::brush(rt, p.border),
         ) {
-            let rr = l.edit_frame.rounded(ImportLayoutMetrics::CONTROL_RADIUS);
+            let rr = l.edit_frame.rounded(CONTROL_RADIUS);
             rt.FillRoundedRectangle(&rr, &fill);
             rt.DrawRoundedRectangle(&rr, &stroke, 1.0, None);
         }

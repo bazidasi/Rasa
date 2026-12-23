@@ -36,8 +36,8 @@ use crate::hotkey::binding::{HotkeyBinding, ModifierKey, TriggerMode, VK_ESCAPE,
 use crate::hotkey::win32_hook::Win32KeyboardHook;
 use crate::storage::config::{LanguageMode, UserConfig};
 use crate::ui::theme::{
-    SettingsLayoutMetrics, ThemePalette, hotkey_keycaps, language_segment_label, smooth_level,
-    trigger_mode_segment_label,
+    CONTROL_RADIUS, SettingsLayoutMetrics, ThemePalette, hotkey_keycaps, language_segment_label,
+    smooth_level, trigger_mode_segment_label,
 };
 use crate::update::UpdateStatus;
 
@@ -907,10 +907,10 @@ fn paint_settings(st: &mut SettingsState) {
 
         // Transcript box (readonly display, wrapped text)
         if let Some(box_brush) = brush(rt, p.card_bg) {
-            rt.FillRoundedRectangle(&l.dictate_box.rounded(SettingsLayoutMetrics::CONTROL_RADIUS), &box_brush);
+            rt.FillRoundedRectangle(&l.dictate_box.rounded(CONTROL_RADIUS), &box_brush);
         }
         if let Some(border_brush) = brush(rt, p.border) {
-            rt.DrawRoundedRectangle(&l.dictate_box.rounded(SettingsLayoutMetrics::CONTROL_RADIUS), &border_brush, 1.0, None);
+            rt.DrawRoundedRectangle(&l.dictate_box.rounded(CONTROL_RADIUS), &border_brush, 1.0, None);
         }
         let box_text = if st.dictate_text.trim().is_empty() {
             "Hold the button and speak Persian...".to_string()

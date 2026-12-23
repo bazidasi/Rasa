@@ -143,7 +143,7 @@ fn compute_settings_layout() -> SettingsLayout {
         btn_dictate_copy: RectF::xywh(inner_x + inner_w - 168.0, 84.0, 80.0, 34.0),
         btn_dictate_clear: RectF::xywh(inner_x + inner_w - 80.0, 84.0, 80.0, 34.0),
         dictate_box: RectF::xywh(inner_x, 124.0, inner_w, 34.0),
-        dictate_status: RectF::xywh(inner_x, 162.0, inner_w, 14.0),
+        dictate_status: RectF::xywh(inner_x, 160.0, inner_w, 16.0),
 
         card_dictation: RectF::xywh(pad, 58.0 + sh, cw, 148.0),
         keycaps_start_x: inner_x + 74.0,
@@ -174,7 +174,7 @@ fn compute_settings_layout() -> SettingsLayout {
         divider_y: 458.0 + sh,
         update_status: RectF::xywh(inner_x, 463.0 + sh, 224.0, 20.0),
         update_progress: RectF::xywh(inner_x, 483.0 + sh, 224.0, 3.5),
-        paths_line: RectF::xywh(inner_x, 489.0 + sh, inner_w, 14.0),
+        paths_line: RectF::xywh(inner_x, 489.0 + sh, inner_w, 16.0),
         btn_update: RectF::xywh(inner_x + inner_w - 172.0, 462.0 + sh, 90.0, 22.0),
         btn_release_notes: RectF::xywh(inner_x + inner_w - 78.0, 462.0 + sh, 78.0, 22.0),
 

@@ -17,7 +17,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CREATESTRUCTW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, KillTimer, MF_CHECKED, MF_STRING,
     MF_UNCHECKED, RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER,
-    PostMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    PostMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
+    ShowWindow,
     TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu, WA_INACTIVE, WM_ACTIVATE, WM_APP,
     WM_CLOSE, WM_CREATE,
     WM_DPICHANGED, WM_DROPFILES, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
@@ -28,9 +29,9 @@ use windows::core::PCWSTR;
 
 use super::canvas::{
     ButtonStyle, CanvasResources, IconKind, RectF, apply_dwm_window_theme, brush, d2d_color,
-    detect_windows_theme, draw_button, draw_card, draw_icon, draw_keycaps, draw_progress_bar,
-    draw_segmented, draw_selector, draw_switch, draw_text, draw_vu_meter, request_mouse_leave,
-    scaled_window_size, segmented_rects, wide_null,
+    detect_windows_theme, draw_button, draw_card, draw_focus_ring, draw_icon, draw_keycaps,
+    draw_progress_bar, draw_segmented, draw_selector, draw_switch, draw_text, draw_vu_meter,
+    request_mouse_leave, scaled_window_size, segmented_rects, wide_null,
 };
 use crate::audio::capture::{AudioInputDeviceInfo, list_input_devices};
 use crate::hotkey::binding::{HotkeyBinding, ModifierKey, TriggerMode, VK_ESCAPE, is_modifier_vk};
@@ -67,7 +68,36 @@ pub enum SettingsAction {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    Home,
+    Settings,
+}
+
+impl Page {
+    const fn title(self) -> &'static str {
+        match self {
+            Page::Home => "Home",
+            Page::Settings => "Settings",
+        }
+    }
+
+    const fn height(self) -> f32 {
+        match self {
+            Page::Home => 356.0,
+            Page::Settings => 412.0,
+        }
+    }
+}
+
+const RAIL_W: f32 = 72.0;
+const CONTENT_W: f32 = 460.0;
+const WIN_W: f32 = RAIL_W + CONTENT_W;
+const RAIL_ITEM_H: f32 = 64.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ControlId {
+    NavHome,
+    NavSettings,
     DictateBtn,
     DictateCopyBtn,
     DictateClearBtn,
@@ -89,9 +119,9 @@ enum ControlId {
 
 #[derive(Clone, Copy, Debug)]
 struct SettingsLayout {
-    header_badge: RectF,
-    header_title: RectF,
-    header_sub: RectF,
+    rail_home: RectF,
+    rail_settings: RectF,
+    page_title: RectF,
     card_dictate: RectF,
     btn_dictate: RectF,
     dictate_box: RectF,
@@ -123,31 +153,31 @@ struct SettingsLayout {
     btn_minimize: RectF,
 }
 
-/// Extra vertical space consumed by the DICTATE NOW card (task §1).
+/// Extra vertical space consumed by the Dictate now card (task §1).
 const DICTATE_SHIFT: f32 = 128.0;
 
-fn compute_settings_layout() -> SettingsLayout {
-    let w = SettingsLayoutMetrics::WIDTH;
+fn compute_settings_layout(_page: Page) -> SettingsLayout {
     let pad = SettingsLayoutMetrics::PAD_X;
-    let cw = w - pad * 2.0; // 428.0
-    let inner_x = pad + 12.0;
+    let ox = RAIL_W;
+    let cw = CONTENT_W - pad * 2.0; // 428.0
+    let inner_x = ox + pad + 12.0;
     let inner_w = cw - 24.0; // 404.0
     let sh = DICTATE_SHIFT;
 
     SettingsLayout {
-        header_badge: RectF::xywh(pad, 12.0, 32.0, 32.0),
-        header_title: RectF::xywh(pad + 44.0, 12.0, cw - 44.0, 24.0),
-        header_sub: RectF::xywh(pad + 44.0, 36.0, cw - 44.0, 16.0),
+        rail_home: RectF::xywh(0.0, 16.0, RAIL_W, RAIL_ITEM_H),
+        rail_settings: RectF::xywh(0.0, 16.0 + RAIL_ITEM_H + 8.0, RAIL_W, RAIL_ITEM_H),
+        page_title: RectF::xywh(ox + pad, 16.0, cw, 28.0),
 
-        // DICTATE NOW card (top): hold button + transcript box + copy/clear + status.
-        card_dictate: RectF::xywh(pad, 56.0, cw, 120.0),
+        // Home: Dictate now card (top) and Dictation card.
+        card_dictate: RectF::xywh(ox + pad, 56.0, cw, 120.0),
         btn_dictate: RectF::xywh(inner_x, 84.0, 150.0, 34.0),
         btn_dictate_copy: RectF::xywh(inner_x + inner_w - 168.0, 84.0, 80.0, 34.0),
         btn_dictate_clear: RectF::xywh(inner_x + inner_w - 80.0, 84.0, 80.0, 34.0),
         dictate_box: RectF::xywh(inner_x, 124.0, inner_w, 34.0),
         dictate_status: RectF::xywh(inner_x, 160.0, inner_w, 16.0),
 
-        card_dictation: RectF::xywh(pad, 58.0 + sh, cw, 148.0),
+        card_dictation: RectF::xywh(ox + pad, 58.0 + sh, cw, 148.0),
         keycaps_start_x: inner_x + 74.0,
         keycaps_cy: 102.0 + sh,
         keycaps_max_right: inner_x + inner_w - 104.0,
@@ -155,102 +185,122 @@ fn compute_settings_layout() -> SettingsLayout {
         seg_mode: RectF::xywh(inner_x + 74.0, 124.0 + sh, inner_w - 74.0, 30.0),
         seg_lang: RectF::xywh(inner_x + 74.0, 162.0 + sh, inner_w - 74.0, 30.0),
 
-        card_mic: RectF::xywh(pad, 216.0 + sh, cw, 98.0),
-        mic_selector: RectF::xywh(inner_x, 244.0 + sh, inner_w, 30.0),
-        vu_meter: RectF::xywh(inner_x + 62.0, 287.0 + sh, inner_w - 166.0, 10.0),
-        btn_mic_test: RectF::xywh(inner_x + inner_w - 96.0, 280.0 + sh, 96.0, 26.0),
+        // Settings: Microphone, System and updates, command bar.
+        card_mic: RectF::xywh(ox + pad, 56.0, cw, 98.0),
+        mic_selector: RectF::xywh(inner_x, 84.0, inner_w, 30.0),
+        vu_meter: RectF::xywh(inner_x + 62.0, 127.0, inner_w - 166.0, 10.0),
+        btn_mic_test: RectF::xywh(inner_x + inner_w - 96.0, 120.0, 96.0, 26.0),
 
-        card_system: RectF::xywh(pad, 324.0 + sh, cw, 184.0),
+        card_system: RectF::xywh(ox + pad, 164.0, cw, 184.0),
         switch_rows: [
-            RectF::xywh(inner_x, 354.0 + sh, inner_w, 25.0),
-            RectF::xywh(inner_x, 379.0 + sh, inner_w, 25.0),
-            RectF::xywh(inner_x, 404.0 + sh, inner_w, 25.0),
-            RectF::xywh(inner_x, 429.0 + sh, inner_w, 25.0),
+            RectF::xywh(inner_x, 194.0, inner_w, 25.0),
+            RectF::xywh(inner_x, 219.0, inner_w, 25.0),
+            RectF::xywh(inner_x, 244.0, inner_w, 25.0),
+            RectF::xywh(inner_x, 269.0, inner_w, 25.0),
         ],
         switches: [
-            RectF::xywh(inner_x + inner_w - 38.0, 356.5 + sh, 38.0, 20.0),
-            RectF::xywh(inner_x + inner_w - 38.0, 381.5 + sh, 38.0, 20.0),
-            RectF::xywh(inner_x + inner_w - 38.0, 406.5 + sh, 38.0, 20.0),
-            RectF::xywh(inner_x + inner_w - 38.0, 431.5 + sh, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 196.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 221.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 246.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 271.5, 38.0, 20.0),
         ],
-        divider_y: 458.0 + sh,
-        update_status: RectF::xywh(inner_x, 463.0 + sh, 224.0, 20.0),
-        update_progress: RectF::xywh(inner_x, 483.0 + sh, 224.0, 3.5),
-        paths_line: RectF::xywh(inner_x, 489.0 + sh, inner_w, 16.0),
-        btn_update: RectF::xywh(inner_x + inner_w - 172.0, 462.0 + sh, 90.0, 22.0),
-        btn_release_notes: RectF::xywh(inner_x + inner_w - 78.0, 462.0 + sh, 78.0, 22.0),
+        divider_y: 298.0,
+        update_status: RectF::xywh(inner_x, 303.0, 224.0, 20.0),
+        update_progress: RectF::xywh(inner_x, 321.0, 224.0, 3.5),
+        paths_line: RectF::xywh(inner_x, 327.0, inner_w, 16.0),
+        btn_update: RectF::xywh(inner_x + inner_w - 172.0, 302.0, 90.0, 22.0),
+        btn_release_notes: RectF::xywh(inner_x + inner_w - 78.0, 302.0, 78.0, 22.0),
 
-        btn_import: RectF::xywh(pad, 516.0 + sh, 168.0, 32.0),
-        btn_exit: RectF::xywh(w - pad - 208.0, 516.0 + sh, 92.0, 32.0),
-        btn_minimize: RectF::xywh(w - pad - 108.0, 516.0 + sh, 108.0, 32.0),
+        btn_import: RectF::xywh(ox + pad, 360.0, 168.0, 32.0),
+        btn_exit: RectF::xywh(ox + CONTENT_W - pad - 208.0, 360.0, 92.0, 32.0),
+        btn_minimize: RectF::xywh(ox + CONTENT_W - pad - 108.0, 360.0, 108.0, 32.0),
     }
 }
 
-fn hit_test_layout(layout: &SettingsLayout, x: f32, y: f32) -> Option<ControlId> {
-    if layout.btn_dictate.contains(x, y) {
-        return Some(ControlId::DictateBtn);
+fn hit_test_layout(layout: &SettingsLayout, page: Page, x: f32, y: f32) -> Option<ControlId> {
+    if layout.rail_home.contains(x, y) {
+        return Some(ControlId::NavHome);
     }
-    if layout.btn_dictate_copy.contains(x, y) {
-        return Some(ControlId::DictateCopyBtn);
+    if layout.rail_settings.contains(x, y) {
+        return Some(ControlId::NavSettings);
     }
-    if layout.btn_dictate_clear.contains(x, y) {
-        return Some(ControlId::DictateClearBtn);
-    }
-    if layout.btn_hotkey.contains(x, y) {
-        return Some(ControlId::HotkeyBtn);
-    }
-    for (idx, seg) in segmented_rects(layout.seg_mode, 3).into_iter().enumerate() {
-        if seg.contains(x, y) {
-            return Some(ControlId::ModeSeg(idx));
+    match page {
+        Page::Home => {
+            if layout.btn_dictate.contains(x, y) {
+                return Some(ControlId::DictateBtn);
+            }
+            if layout.btn_dictate_copy.contains(x, y) {
+                return Some(ControlId::DictateCopyBtn);
+            }
+            if layout.btn_dictate_clear.contains(x, y) {
+                return Some(ControlId::DictateClearBtn);
+            }
+            if layout.btn_hotkey.contains(x, y) {
+                return Some(ControlId::HotkeyBtn);
+            }
+            for (idx, seg) in segmented_rects(layout.seg_mode, 3).into_iter().enumerate() {
+                if seg.contains(x, y) {
+                    return Some(ControlId::ModeSeg(idx));
+                }
+            }
+            for (idx, seg) in segmented_rects(layout.seg_lang, 3).into_iter().enumerate() {
+                if seg.contains(x, y) {
+                    return Some(ControlId::LangSeg(idx));
+                }
+            }
         }
-    }
-    for (idx, seg) in segmented_rects(layout.seg_lang, 3).into_iter().enumerate() {
-        if seg.contains(x, y) {
-            return Some(ControlId::LangSeg(idx));
+        Page::Settings => {
+            if layout.mic_selector.contains(x, y) {
+                return Some(ControlId::MicSelector);
+            }
+            if layout.btn_mic_test.contains(x, y) {
+                return Some(ControlId::MicTestBtn);
+            }
+            let switch_ids = [
+                ControlId::SwitchLive,
+                ControlId::SwitchSound,
+                ControlId::SwitchAutostart,
+                ControlId::SwitchAutoUpdates,
+            ];
+            for (row, id) in layout.switch_rows.iter().zip(switch_ids) {
+                if row.contains(x, y) {
+                    return Some(id);
+                }
+            }
+            if layout.btn_update.contains(x, y) {
+                return Some(ControlId::UpdateBtn);
+            }
+            if layout.btn_release_notes.contains(x, y) {
+                return Some(ControlId::ReleaseNotesBtn);
+            }
+            if layout.btn_import.contains(x, y) {
+                return Some(ControlId::ImportBtn);
+            }
+            if layout.btn_exit.contains(x, y) {
+                return Some(ControlId::ExitBtn);
+            }
+            if layout.btn_minimize.contains(x, y) {
+                return Some(ControlId::MinimizeBtn);
+            }
         }
-    }
-    if layout.mic_selector.contains(x, y) {
-        return Some(ControlId::MicSelector);
-    }
-    if layout.btn_mic_test.contains(x, y) {
-        return Some(ControlId::MicTestBtn);
-    }
-    let switch_ids = [
-        ControlId::SwitchLive,
-        ControlId::SwitchSound,
-        ControlId::SwitchAutostart,
-        ControlId::SwitchAutoUpdates,
-    ];
-    for (row, id) in layout.switch_rows.iter().zip(switch_ids) {
-        if row.contains(x, y) {
-            return Some(id);
-        }
-    }
-    if layout.btn_update.contains(x, y) {
-        return Some(ControlId::UpdateBtn);
-    }
-    if layout.btn_release_notes.contains(x, y) {
-        return Some(ControlId::ReleaseNotesBtn);
-    }
-    if layout.btn_import.contains(x, y) {
-        return Some(ControlId::ImportBtn);
-    }
-    if layout.btn_exit.contains(x, y) {
-        return Some(ControlId::ExitBtn);
-    }
-    if layout.btn_minimize.contains(x, y) {
-        return Some(ControlId::MinimizeBtn);
     }
     None
 }
 
-const FOCUS_ORDER: [ControlId; 15] = [
+const HOME_FOCUS_ORDER: [ControlId; 8] = [
+    ControlId::NavHome,
+    ControlId::NavSettings,
     ControlId::DictateBtn,
     ControlId::DictateCopyBtn,
     ControlId::DictateClearBtn,
     ControlId::HotkeyBtn,
     ControlId::ModeSeg(0),
     ControlId::LangSeg(0),
+];
+
+const SETTINGS_FOCUS_ORDER: [ControlId; 11] = [
+    ControlId::NavHome,
+    ControlId::NavSettings,
     ControlId::MicSelector,
     ControlId::MicTestBtn,
     ControlId::SwitchLive,
@@ -273,6 +323,7 @@ struct SettingsState {
     palette: ThemePalette,
     res: CanvasResources,
     rt: Option<ID2D1HwndRenderTarget>,
+    page: Page,
     layout: SettingsLayout,
 
     config: UserConfig,
@@ -368,6 +419,49 @@ impl SettingsState {
         apply_dwm_window_theme(self.hwnd, &self.palette);
         self.invalidate();
     }
+
+    fn focus_order(&self) -> &'static [ControlId] {
+        match self.page {
+            Page::Home => &HOME_FOCUS_ORDER,
+            Page::Settings => &SETTINGS_FOCUS_ORDER,
+        }
+    }
+
+    fn set_page(&mut self, page: Page) {
+        if self.page == page {
+            return;
+        }
+        self.page = page;
+        self.layout = compute_settings_layout(page);
+        self.hovered = None;
+        self.pressed = None;
+        self.focused = None;
+        unsafe {
+            let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+            let (w, h) = scaled_window_size(
+                WIN_W,
+                page.height(),
+                style,
+                WS_EX_CONTROLPARENT,
+                self.dpi,
+            );
+            let _ = SetWindowPos(
+                self.hwnd,
+                None,
+                0,
+                0,
+                w,
+                h,
+                SWP_NOMOVE | SWP_NOZORDER,
+            );
+            let title = wide_null(match page {
+                Page::Home => "Dictor-FA — Home",
+                Page::Settings => "Dictor-FA — Settings",
+            });
+            let _ = SetWindowTextW(self.hwnd, PCWSTR(title.as_ptr()));
+        }
+        self.invalidate();
+    }
 }
 
 impl SettingsWindow {
@@ -405,7 +499,8 @@ impl SettingsWindow {
                 palette,
                 res,
                 rt: None,
-                layout: compute_settings_layout(),
+                page: Page::Home,
+                layout: compute_settings_layout(Page::Home),
                 config: initial_config,
                 devices: list_input_devices(),
                 mic_testing: false,
@@ -427,7 +522,7 @@ impl SettingsWindow {
                 anim_timer_active: false,
             }));
 
-            let title = wide_null("Dictor-FA — Settings");
+            let title = wide_null("Dictor-FA — Home");
             let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
             let ex_style = WS_EX_CONTROLPARENT;
             let raw_ptr = Rc::into_raw(state.clone());
@@ -687,6 +782,8 @@ fn show_mic_popup_menu(
 
 fn activate_control(st: &mut SettingsState, id: ControlId) {
     match id {
+        ControlId::NavHome => st.set_page(Page::Home),
+        ControlId::NavSettings => st.set_page(Page::Settings),
         // Keyboard activation of Hold-to-Talk toggles a hold cycle.
         ControlId::DictateBtn => {
             if !st.dictate_holding {
@@ -820,6 +917,55 @@ fn activate_control(st: &mut SettingsState, id: ControlId) {
     }
 }
 
+struct NavVisual {
+    active: bool,
+    hovered: bool,
+    focused: bool,
+}
+
+fn draw_nav_item(
+    rt: &ID2D1HwndRenderTarget,
+    res: &CanvasResources,
+    rect: RectF,
+    label: &str,
+    icon: IconKind,
+    visual: NavVisual,
+    palette: &ThemePalette,
+) {
+    let col = if visual.active {
+        palette.accent
+    } else {
+        palette.text_secondary
+    };
+    if visual.active {
+        if let Some(b) = brush(rt, palette.accent) {
+            let bar = RectF::xywh(rect.left, rect.top + 12.0, 3.0, rect.height() - 24.0);
+            unsafe { rt.FillRoundedRectangle(&bar.rounded(1.5), &b) };
+        }
+    } else if visual.hovered && let Some(b) = brush(rt, palette.subtle_bg.with_alpha(0.65)) {
+        unsafe { rt.FillRoundedRectangle(&rect.inset(4.0, 4.0).rounded(CONTROL_RADIUS), &b) };
+    }
+    draw_icon(
+        rt,
+        res,
+        icon,
+        (rect.left + rect.right) * 0.5,
+        rect.top + 20.0,
+        18.0,
+        col,
+    );
+    draw_text(
+        rt,
+        label,
+        &res.fmt_caption,
+        RectF::xywh(rect.left, rect.top + 36.0, rect.width(), 18.0),
+        col,
+    );
+    if visual.focused {
+        draw_focus_ring(rt, rect.inset(4.0, 4.0), CONTROL_RADIUS, palette);
+    }
+}
+
 fn paint_settings(st: &mut SettingsState) {
     if st.rt.is_none() {
         let Ok(rt) = st.res.create_hwnd_target(st.hwnd, st.dpi as f32) else {
@@ -839,34 +985,36 @@ fn paint_settings(st: &mut SettingsState) {
         rt.BeginDraw();
         rt.Clear(Some(&d2d_color(p.window_bg)));
 
-        // Шапка
-        if let Some(badge_bg) = brush(rt, p.accent_soft) {
-            rt.FillRoundedRectangle(&l.header_badge.rounded(SettingsLayoutMetrics::CARD_RADIUS), &badge_bg);
+        // Left navigation rail (Fluent 2 / PC Manager shell).
+        if let Some(rail_bg) = brush(rt, p.subtle_bg.with_alpha(0.35)) {
+            rt.FillRectangle(
+                &RectF::xywh(0.0, 0.0, RAIL_W, st.page.height()).to_d2d(),
+                &rail_bg,
+            );
         }
-        draw_icon(
-            rt,
-            res,
-            IconKind::Wave,
-            (l.header_badge.left + l.header_badge.right) * 0.5,
-            (l.header_badge.top + l.header_badge.bottom) * 0.5,
-            16.0,
-            p.accent,
+        draw_nav_item(
+            rt, res, l.rail_home, "Home", IconKind::Home,
+            NavVisual {
+                active: st.page == Page::Home,
+                hovered: st.hovered == Some(ControlId::NavHome),
+                focused: st.focused == Some(ControlId::NavHome),
+            },
+            &p,
         );
-        draw_text(rt, "Dictor-FA", &res.fmt_title, l.header_title, p.text_primary);
-        let sub = if st.config.first_run_completed {
-            format!(
-                "Offline dictation • Press {} in any text field",
-                st.config.hotkey.display_label()
-            )
-        } else {
-            format!(
-                "Hold {} to talk, release to commit • Double-tap Left Ctrl = hands-free",
-                st.config.hotkey.display_label()
-            )
-        };
-        draw_text(rt, &sub, &res.fmt_caption, l.header_sub, p.text_secondary);
+        draw_nav_item(
+            rt, res, l.rail_settings, "Settings", IconKind::Settings,
+            NavVisual {
+                active: st.page == Page::Settings,
+                hovered: st.hovered == Some(ControlId::NavSettings),
+                focused: st.focused == Some(ControlId::NavSettings),
+            },
+            &p,
+        );
+        draw_text(rt, st.page.title(), &res.fmt_title, l.page_title, p.text_primary);
 
-        // DICTATE NOW card (in-app dictation, bypasses hotkey/tray — task §1-2)
+        match st.page {
+            Page::Home => {
+        // Dictate now card (in-app dictation, bypasses hotkey/tray — task §1-2)
         draw_card(rt, l.card_dictate, SettingsLayoutMetrics::CARD_RADIUS, &p);
         let sec0 = RectF::xywh(l.card_dictate.left + 12.0, l.card_dictate.top + 8.0, 200.0, 16.0);
         draw_text(rt, "Dictate now", &res.fmt_section, sec0, p.text_secondary);
@@ -912,11 +1060,8 @@ fn paint_settings(st: &mut SettingsState) {
         );
 
         // Transcript box (readonly display, wrapped text)
-        if let Some(box_brush) = brush(rt, p.card_bg) {
+        if let Some(box_brush) = brush(rt, p.subtle_bg) {
             rt.FillRoundedRectangle(&l.dictate_box.rounded(CONTROL_RADIUS), &box_brush);
-        }
-        if let Some(border_brush) = brush(rt, p.border) {
-            rt.DrawRoundedRectangle(&l.dictate_box.rounded(CONTROL_RADIUS), &border_brush, 1.0, None);
         }
         let box_text = if st.dictate_text.trim().is_empty() {
             "Hold the button and speak Persian...".to_string()
@@ -1043,7 +1188,9 @@ fn paint_settings(st: &mut SettingsState) {
             &p,
         );
 
-        // Карточка 2: Микрофон
+            }
+            Page::Settings => {
+        // Microphone card
         draw_card(rt, l.card_mic, SettingsLayoutMetrics::CARD_RADIUS, &p);
         let sec2 = RectF::xywh(l.card_mic.left + 12.0, l.card_mic.top + 8.0, 200.0, 16.0);
         draw_text(rt, "Microphone", &res.fmt_section, sec2, p.text_secondary);
@@ -1231,6 +1378,8 @@ fn paint_settings(st: &mut SettingsState) {
             None,
             &p,
         );
+            }
+        }
 
         let hr = rt.EndDraw(None, None);
         if hr == Err(D2DERR_RECREATE_TARGET.into()) {
@@ -1274,8 +1423,8 @@ unsafe extern "system" fn settings_wnd_proc(
 
                 let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
                 let (win_w, win_h) = scaled_window_size(
-                    SettingsLayoutMetrics::WIDTH,
-                    SettingsLayoutMetrics::HEIGHT,
+                    WIN_W,
+                    Page::Home.height(),
                     style,
                     WS_EX_CONTROLPARENT,
                     dpi,
@@ -1367,7 +1516,7 @@ unsafe extern "system" fn settings_wnd_proc(
                         st.tracking_mouse = true;
                     }
                     let (x, y) = dip_coords(lparam, st.dpi);
-                    let next = hit_test_layout(&st.layout, x, y);
+                    let next = hit_test_layout(&st.layout, st.page, x, y);
                     if next != st.hovered {
                         st.hovered = next;
                         st.invalidate();
@@ -1400,7 +1549,7 @@ unsafe extern "system" fn settings_wnd_proc(
                 if let Some(rc) = ptr.as_ref() {
                     let mut st = rc.borrow_mut();
                     let (x, y) = dip_coords(lparam, st.dpi);
-                    st.pressed = hit_test_layout(&st.layout, x, y);
+                    st.pressed = hit_test_layout(&st.layout, st.page, x, y);
                     st.focused = st.pressed;
                     // Hold-to-Talk: mouse-down starts immediately (task §2).
                     if st.pressed == Some(ControlId::DictateBtn) && !st.dictate_holding {
@@ -1417,7 +1566,7 @@ unsafe extern "system" fn settings_wnd_proc(
                 if let Some(rc) = ptr.as_ref() {
                     let mut st = rc.borrow_mut();
                     let (x, y) = dip_coords(lparam, st.dpi);
-                    let released = hit_test_layout(&st.layout, x, y);
+                    let released = hit_test_layout(&st.layout, st.page, x, y);
                     let pressed = st.pressed.take();
                     // Hold-to-Talk: any mouse-up ends the hold (task §2).
                     if st.dictate_holding {
@@ -1443,17 +1592,18 @@ unsafe extern "system" fn settings_wnd_proc(
                     let vk = wparam.0 as u16;
                     if vk == VK_TAB.0 {
                         let shift = (GetKeyState(VK_SHIFT.0 as i32) & (0x8000u16 as i16)) != 0;
+                        let order = st.focus_order();
                         let cur = st
                             .focused
-                            .and_then(|f| FOCUS_ORDER.iter().position(|x| std::mem::discriminant(x) == std::mem::discriminant(&f)));
+                            .and_then(|f| order.iter().position(|x| std::mem::discriminant(x) == std::mem::discriminant(&f)));
                         let next_idx = match (cur, shift) {
                             (None, false) => 0,
-                            (None, true) => FOCUS_ORDER.len() - 1,
-                            (Some(i), false) => (i + 1) % FOCUS_ORDER.len(),
-                            (Some(0), true) => FOCUS_ORDER.len() - 1,
+                            (None, true) => order.len() - 1,
+                            (Some(i), false) => (i + 1) % order.len(),
+                            (Some(0), true) => order.len() - 1,
                             (Some(i), true) => i - 1,
                         };
-                        st.focused = Some(FOCUS_ORDER[next_idx]);
+                        st.focused = Some(order[next_idx]);
                         st.invalidate();
                         return LRESULT(0);
                     } else if vk == VK_SPACE.0 || vk == VK_RETURN.0 {
@@ -1566,30 +1716,59 @@ mod tests {
     use super::*;
 
     #[test]
-    fn settings_layout_fits_compact_bounds_and_hit_tests_cleanly() {
-        let l = compute_settings_layout();
-        assert!(l.card_system.bottom < SettingsLayoutMetrics::HEIGHT);
-        assert!(l.btn_minimize.bottom <= SettingsLayoutMetrics::HEIGHT - 10.0);
-        assert!(l.card_dictation.bottom < l.card_mic.top);
-        assert!(l.card_mic.bottom < l.card_system.top);
-        assert!(l.card_system.bottom < l.btn_minimize.top);
+    fn home_and_settings_pages_fit_bounds_and_hit_tests_cleanly() {
+        let l = compute_settings_layout(Page::Home);
+        assert!(l.card_dictate.top >= l.page_title.bottom);
+        assert!(l.card_dictation.bottom <= Page::Home.height());
+        assert!(l.card_dictate.left >= RAIL_W);
 
         let hk_cx = (l.btn_hotkey.left + l.btn_hotkey.right) * 0.5;
         let hk_cy = (l.btn_hotkey.top + l.btn_hotkey.bottom) * 0.5;
-        assert_eq!(hit_test_layout(&l, hk_cx, hk_cy), Some(ControlId::HotkeyBtn));
-
+        assert_eq!(
+            hit_test_layout(&l, Page::Home, hk_cx, hk_cy),
+            Some(ControlId::HotkeyBtn)
+        );
         let mode_segs = segmented_rects(l.seg_mode, 3);
         assert_eq!(
-            hit_test_layout(&l, (mode_segs[1].left + mode_segs[1].right) * 0.5, (mode_segs[1].top + mode_segs[1].bottom) * 0.5),
+            hit_test_layout(
+                &l,
+                Page::Home,
+                (mode_segs[1].left + mode_segs[1].right) * 0.5,
+                (mode_segs[1].top + mode_segs[1].bottom) * 0.5
+            ),
             Some(ControlId::ModeSeg(1))
         );
+        // Settings-only controls are not clickable on Home.
+        assert_eq!(
+            hit_test_layout(&l, Page::Home, l.btn_minimize.left + 10.0, l.btn_minimize.top + 10.0),
+            None
+        );
 
+        let l = compute_settings_layout(Page::Settings);
+        assert!(l.card_mic.top >= l.page_title.bottom);
+        assert!(l.card_mic.bottom < l.card_system.top);
+        assert!(l.card_system.bottom < l.btn_minimize.top);
+        assert!(l.btn_minimize.bottom <= Page::Settings.height() - 10.0);
         let sw_row = l.switch_rows[2];
         assert_eq!(
-            hit_test_layout(&l, sw_row.left + 10.0, (sw_row.top + sw_row.bottom) * 0.5),
+            hit_test_layout(&l, Page::Settings, sw_row.left + 10.0, (sw_row.top + sw_row.bottom) * 0.5),
             Some(ControlId::SwitchAutostart)
         );
-        assert_eq!(hit_test_layout(&l, 1.0, 1.0), None);
+        // Home-only card heading is not clickable on Settings.
+        assert_eq!(
+            hit_test_layout(&l, Page::Settings, l.card_dictate.left + 20.0, l.card_dictate.top + 8.0),
+            None
+        );
+        // Rail navigation is available on both pages.
+        assert_eq!(
+            hit_test_layout(&l, Page::Settings, l.rail_home.left + 10.0, l.rail_home.top + 10.0),
+            Some(ControlId::NavHome)
+        );
+        assert_eq!(
+            hit_test_layout(&l, Page::Home, l.rail_settings.left + 10.0, l.rail_settings.top + 10.0),
+            Some(ControlId::NavSettings)
+        );
+        assert_eq!(hit_test_layout(&l, Page::Settings, 1.0, 1.0), None);
     }
 
     #[test]

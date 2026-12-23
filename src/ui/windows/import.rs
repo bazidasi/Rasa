@@ -535,13 +535,8 @@ fn paint_import(st: &mut ImportState) {
             p.text_secondary,
         );
 
-        if let (Some(fill), Some(stroke)) = (
-            super::canvas::brush(rt, p.card_bg),
-            super::canvas::brush(rt, p.border),
-        ) {
-            let rr = l.edit_frame.rounded(CONTROL_RADIUS);
-            rt.FillRoundedRectangle(&rr, &fill);
-            rt.DrawRoundedRectangle(&rr, &stroke, 1.0, None);
+        if let Some(fill) = super::canvas::brush(rt, p.subtle_bg) {
+            rt.FillRoundedRectangle(&l.edit_frame.rounded(CONTROL_RADIUS), &fill);
         }
 
         let has_text = !st.text.is_empty();

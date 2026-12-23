@@ -253,6 +253,8 @@ pub enum IconKind {
     Copy,
     Save,
     Refresh,
+    Home,
+    Settings,
 }
 
 /// Набор Direct2D / DirectWrite ресурсов для современного векторного интерфейса окон.
@@ -429,13 +431,8 @@ pub fn draw_card(rt: &ID2D1HwndRenderTarget, rect: RectF, radius: f32, palette: 
     let Some(fill) = brush(rt, palette.card_bg) else {
         return;
     };
-    let Some(border) = brush(rt, palette.border) else {
-        return;
-    };
-    let rr = rect.rounded(radius);
     unsafe {
-        rt.FillRoundedRectangle(&rr, &fill);
-        rt.DrawRoundedRectangle(&rr, &border, 1.0, None);
+        rt.FillRoundedRectangle(&rect.rounded(radius), &fill);
     }
 }
 
@@ -484,17 +481,13 @@ pub fn draw_button(
             ),
             ButtonStyle::Secondary | ButtonStyle::Subtle => (
                 if pressed {
-                    palette.subtle_hover_bg
+                    palette.border_strong.with_alpha(0.45)
                 } else if hovered {
+                    palette.subtle_hover_bg
+                } else {
                     palette.subtle_bg
-                } else {
-                    palette.card_bg
                 },
-                if hovered || pressed {
-                    palette.border_strong
-                } else {
-                    palette.border
-                },
+                palette.border,
                 if matches!(style, ButtonStyle::Secondary) {
                     palette.text_primary
                 } else {
@@ -947,6 +940,22 @@ pub fn draw_icon(
             IconKind::Refresh => {
                 let r = RectF::xywh(cx - s * 0.65, cy - s * 0.65, s * 1.3, s * 1.3);
                 rt.DrawRoundedRectangle(&r.rounded(s * 0.65), &b, 1.4, Some(&res.round_stroke));
+            }
+            IconKind::Home => {
+                let body = RectF::xywh(cx - s * 0.62, cy - s * 0.12, s * 1.24, s * 0.86);
+                rt.DrawRoundedRectangle(&body.rounded(1.5), &b, 1.4, Some(&res.round_stroke));
+                let roof = RectF::xywh(cx - s * 0.78, cy - s * 0.74, s * 1.56, 2.0);
+                rt.FillRoundedRectangle(&roof.rounded(1.0), &b);
+                let door = RectF::xywh(cx - s * 0.18, cy + s * 0.20, s * 0.36, s * 0.54);
+                rt.FillRoundedRectangle(&door.rounded(1.0), &b);
+            }
+            IconKind::Settings => {
+                let ring = RectF::xywh(cx - s * 0.42, cy - s * 0.42, s * 0.84, s * 0.84);
+                rt.DrawRoundedRectangle(&ring.rounded(s * 0.42), &b, 1.4, Some(&res.round_stroke));
+                for (dx, dy) in [(0.0, -s * 0.82), (0.0, s * 0.82), (-s * 0.82, 0.0), (s * 0.82, 0.0)] {
+                    let tick = RectF::xywh(cx + dx - 1.0, cy + dy - 1.0, 2.0, 2.0);
+                    rt.FillRoundedRectangle(&tick.rounded(1.0), &b);
+                }
             }
         }
     }

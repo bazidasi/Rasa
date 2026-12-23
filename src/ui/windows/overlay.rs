@@ -172,7 +172,7 @@ impl OverlayWindow {
             let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)
                 .map_err(|e| format!("DWriteCreateFactory failed: {e}"))?;
 
-            let font_name = wide_null("Segoe UI");
+            let font_name = wide_null("Segoe UI Variable");
             let locale = wide_null("fa-IR");
 
             let text_format = dwrite
@@ -353,7 +353,7 @@ impl OverlayWindow {
                     a: 0.0,
                 }));
 
-                // Фон-пилюля (amber for the no-speech/error toast, brief §4)
+                // Fluent 2 dark surface; amber for the no-speech/error toast.
                 let is_error = matches!(self.model.phase, OverlayPhase::Error(_));
                 let bg_color = if is_error {
                     D2D1_COLOR_F {
@@ -364,31 +364,31 @@ impl OverlayWindow {
                     }
                 } else {
                     D2D1_COLOR_F {
-                        r: 0.09,
-                        g: 0.10,
-                        b: 0.13,
+                        r: 0.16,
+                        g: 0.16,
+                        b: 0.16,
                         a: 0.94,
                     }
                 };
                 let border_color = match &self.model.phase {
                     OverlayPhase::Listening => D2D1_COLOR_F {
-                        r: 0.20,
-                        g: 0.78,
-                        b: 0.62,
-                        a: 0.75,
+                        r: 0.30,
+                        g: 0.76,
+                        b: 1.0,
+                        a: 0.80,
                     },
                     OverlayPhase::Starting | OverlayPhase::Finalizing | OverlayPhase::Notice(_) => {
                         D2D1_COLOR_F {
-                            r: 0.40,
-                            g: 0.65,
-                            b: 0.98,
-                            a: 0.75,
+                            r: 0.38,
+                            g: 0.80,
+                            b: 1.0,
+                            a: 0.80,
                         }
                     }
                     OverlayPhase::Error(_) => D2D1_COLOR_F {
-                        r: 0.98,
-                        g: 0.75,
-                        b: 0.14,
+                        r: 0.99,
+                        g: 0.88,
+                        b: 0.0,
                         a: 0.85,
                     },
                     OverlayPhase::Hidden => bg_color,
@@ -405,33 +405,33 @@ impl OverlayWindow {
                     self.dc_target.CreateSolidColorBrush(&border_color, None),
                     self.dc_target.CreateSolidColorBrush(
                         &D2D1_COLOR_F {
-                            r: 0.25,
-                            g: 0.86,
-                            b: 0.68,
+                            r: 0.30,
+                            g: 0.76,
+                            b: 1.0,
                             a: 0.95,
                         },
                         None,
                     ),
                     self.dc_target.CreateSolidColorBrush(
                         &D2D1_COLOR_F {
-                            r: 0.95,
+                            r: 0.96,
                             g: 0.96,
-                            b: 0.98,
+                            b: 0.96,
                             a: 1.0,
                         },
                         None,
                     ),
                     self.dc_target.CreateSolidColorBrush(
                         &D2D1_COLOR_F {
-                            r: 0.66,
-                            g: 0.70,
-                            b: 0.78,
+                            r: 0.82,
+                            g: 0.82,
+                            b: 0.82,
                             a: 0.95,
                         },
                         None,
                     ),
                 ) {
-                    let radius = dip_h * 0.45;
+                    let radius = 8.0_f32.min(dip_h * 0.45);
                     let pill = D2D1_ROUNDED_RECT {
                         rect: D2D_RECT_F {
                             left: 1.5,

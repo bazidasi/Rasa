@@ -1,6 +1,7 @@
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::{HWND, RECT};
+use windows_numerics::Vector2;
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_IGNORE, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
 };
@@ -270,6 +271,7 @@ pub struct CanvasResources {
     pub fmt_body_center: IDWriteTextFormat,
     pub fmt_body_trimmed: IDWriteTextFormat,
     pub fmt_caption: IDWriteTextFormat,
+    pub fmt_caption_center: IDWriteTextFormat,
     pub fmt_caption_wrap: IDWriteTextFormat,
     pub fmt_keycap: IDWriteTextFormat,
 }
@@ -354,6 +356,7 @@ impl CanvasResources {
                 fmt_body_center: make_fmt(14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, true, false, true)?,
                 fmt_body_trimmed: make_fmt(14.0, DWRITE_FONT_WEIGHT_NORMAL, false, false, true)?,
                 fmt_caption: make_fmt(12.0, DWRITE_FONT_WEIGHT_NORMAL, false, false, true)?,
+                fmt_caption_center: make_fmt(12.0, DWRITE_FONT_WEIGHT_NORMAL, true, false, true)?,
                 fmt_caption_wrap: make_fmt(12.0, DWRITE_FONT_WEIGHT_NORMAL, false, true, false)?,
                 fmt_keycap: make_fmt(12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, true, false, false)?,
                 d2d,
@@ -942,19 +945,38 @@ pub fn draw_icon(
                 rt.DrawRoundedRectangle(&r.rounded(s * 0.65), &b, 1.4, Some(&res.round_stroke));
             }
             IconKind::Home => {
-                let body = RectF::xywh(cx - s * 0.62, cy - s * 0.12, s * 1.24, s * 0.86);
+                let body = RectF::xywh(cx - s * 0.60, cy - s * 0.06, s * 1.20, s * 0.82);
                 rt.DrawRoundedRectangle(&body.rounded(1.5), &b, 1.4, Some(&res.round_stroke));
-                let roof = RectF::xywh(cx - s * 0.78, cy - s * 0.74, s * 1.56, 2.0);
-                rt.FillRoundedRectangle(&roof.rounded(1.0), &b);
-                let door = RectF::xywh(cx - s * 0.18, cy + s * 0.20, s * 0.36, s * 0.54);
+                rt.DrawLine(
+                    Vector2 { X: cx - s * 0.86, Y: cy - s * 0.04 },
+                    Vector2 { X: cx, Y: cy - s * 0.82 },
+                    &b,
+                    1.5,
+                    Some(&res.round_stroke),
+                );
+                rt.DrawLine(
+                    Vector2 { X: cx, Y: cy - s * 0.82 },
+                    Vector2 { X: cx + s * 0.86, Y: cy - s * 0.04 },
+                    &b,
+                    1.5,
+                    Some(&res.round_stroke),
+                );
+                let door = RectF::xywh(cx - s * 0.16, cy + s * 0.24, s * 0.32, s * 0.52);
                 rt.FillRoundedRectangle(&door.rounded(1.0), &b);
             }
             IconKind::Settings => {
                 let ring = RectF::xywh(cx - s * 0.42, cy - s * 0.42, s * 0.84, s * 0.84);
                 rt.DrawRoundedRectangle(&ring.rounded(s * 0.42), &b, 1.4, Some(&res.round_stroke));
-                for (dx, dy) in [(0.0, -s * 0.82), (0.0, s * 0.82), (-s * 0.82, 0.0), (s * 0.82, 0.0)] {
-                    let tick = RectF::xywh(cx + dx - 1.0, cy + dy - 1.0, 2.0, 2.0);
-                    rt.FillRoundedRectangle(&tick.rounded(1.0), &b);
+                for i in 0..8 {
+                    let angle = i as f32 * std::f32::consts::PI / 4.0;
+                    let (sin, cos) = angle.sin_cos();
+                    rt.DrawLine(
+                        Vector2 { X: cx + cos * s * 0.58, Y: cy + sin * s * 0.58 },
+                        Vector2 { X: cx + cos * s * 0.92, Y: cy + sin * s * 0.92 },
+                        &b,
+                        1.6,
+                        Some(&res.round_stroke),
+                    );
                 }
             }
         }

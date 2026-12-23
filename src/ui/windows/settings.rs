@@ -488,7 +488,7 @@ impl SettingsWindow {
                 anim_timer_active: false,
             }));
 
-            let title = wide_null("Dictor-FA — Home");
+            let title = wide_null("Rasa");
             let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
             let ex_style = WS_EX_CONTROLPARENT;
             let raw_ptr = Rc::into_raw(state.clone());
@@ -917,20 +917,13 @@ fn draw_nav_item(
     } else if visual.hovered && let Some(b) = brush(rt, palette.subtle_bg.with_alpha(0.65)) {
         unsafe { rt.FillRoundedRectangle(&rect.inset(4.0, 4.0).rounded(CONTROL_RADIUS), &b) };
     }
-    draw_icon(
-        rt,
-        res,
-        icon,
-        (rect.left + rect.right) * 0.5,
-        rect.top + 20.0,
-        18.0,
-        col,
-    );
+    let cx = (rect.left + rect.right) * 0.5;
+    draw_icon(rt, res, icon, cx, rect.top + 22.0, 16.0, col);
     draw_text(
         rt,
         label,
-        &res.fmt_caption,
-        RectF::xywh(rect.left, rect.top + 36.0, rect.width(), 18.0),
+        &res.fmt_caption_center,
+        RectF::xywh(rect.left + 4.0, rect.top + 38.0, rect.width() - 8.0, 16.0),
         col,
     );
     if visual.focused {
@@ -1486,10 +1479,7 @@ unsafe extern "system" fn settings_wnd_proc(
                             h,
                             SWP_NOMOVE | SWP_NOZORDER,
                         );
-                        let title = wide_null(match target {
-                            Page::Home => "Dictor-FA — Home",
-                            Page::Settings => "Dictor-FA — Settings",
-                        });
+                        let title = wide_null("Rasa");
                         let _ = SetWindowTextW(hwnd, PCWSTR(title.as_ptr()));
                         if let Ok(mut st) = rc.try_borrow_mut() {
                             st.page = target;

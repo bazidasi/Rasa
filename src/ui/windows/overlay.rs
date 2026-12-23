@@ -172,7 +172,7 @@ impl OverlayWindow {
             let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)
                 .map_err(|e| format!("DWriteCreateFactory failed: {e}"))?;
 
-            let font_name = wide_null("Segoe UI Variable");
+            let font_name = super::canvas::fluent_font_family(&dwrite);
             let locale = wide_null("fa-IR");
 
             let text_format = dwrite

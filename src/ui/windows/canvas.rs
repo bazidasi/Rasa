@@ -16,8 +16,8 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL,
     DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
     DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
-    DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory,
-    IDWriteTextFormat,
+    DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory,
+    IDWriteFontCollection, IDWriteFactory, IDWriteTextFormat,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
@@ -27,7 +27,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, Tr
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClientRect, WINDOW_EX_STYLE, WINDOW_STYLE,
 };
-use windows::core::{HRESULT, PCWSTR, s, w};
+use windows::core::{BOOL, HRESULT, PCWSTR, s, w};
 
 use crate::ui::theme::{Rgba, SettingsLayoutMetrics, ThemeMode, ThemePalette};
 
@@ -91,6 +91,30 @@ impl RectF {
 
 pub fn wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Windows 11 has Segoe UI Variable; Windows 10 falls back to Segoe UI.
+pub fn fluent_font_family(dwrite: &IDWriteFactory) -> Vec<u16> {
+    unsafe {
+        let mut collection: Option<IDWriteFontCollection> = None;
+        if dwrite
+            .GetSystemFontCollection(&mut collection, false)
+            .is_ok()
+            && let Some(collection) = collection
+        {
+            let name = wide_null("Segoe UI Variable");
+            let mut index = 0u32;
+            let mut exists = BOOL(0);
+            if collection
+                .FindFamilyName(PCWSTR(name.as_ptr()), &mut index, &mut exists)
+                .is_ok()
+                && exists.as_bool()
+            {
+                return name;
+            }
+        }
+        wide_null("Segoe UI")
+    }
 }
 
 pub const fn d2d_color(c: Rgba) -> D2D1_COLOR_F {
@@ -278,13 +302,14 @@ impl CanvasResources {
                 .CreateStrokeStyle(&dash_props, None)
                 .map_err(|e| format!("CreateStrokeStyle dashed failed: {e}"))?;
 
+            let font_family = fluent_font_family(&dwrite);
             let make_fmt = |size: f32,
                             weight: DWRITE_FONT_WEIGHT,
                             align_center: bool,
                             wrap: bool,
                             trim: bool|
              -> Result<IDWriteTextFormat, String> {
-                let face = wide_null("Segoe UI Variable");
+                let face = &font_family;
                 let locale = wide_null("fa-IR");
                 let fmt = dwrite
                     .CreateTextFormat(
@@ -933,5 +958,21 @@ pub fn draw_icon(
                 rt.DrawRoundedRectangle(&r.rounded(s * 0.65), &b, 1.4, Some(&res.round_stroke));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fluent_font_family_resolves_to_an_installed_segoe_family() {
+        let res = CanvasResources::new().expect("DirectWrite factory");
+        let family = String::from_utf16_lossy(&fluent_font_family(&res.dwrite));
+        let family = family.trim_end_matches('\0');
+        assert!(
+            matches!(family, "Segoe UI Variable" | "Segoe UI"),
+            "unexpected font family: {family}"
+        );
     }
 }

@@ -16,9 +16,9 @@ use windows::Win32::UI::Shell::DragAcceptFiles;
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CREATESTRUCTW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, KillTimer, MF_CHECKED, MF_STRING,
-    MF_UNCHECKED, RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER,
+    MF_UNCHECKED, RegisterClassExW, SW_HIDE, SWP_NOMOVE, SWP_NOZORDER,
     PostMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
-    ShowWindow,
+    ShowWindow, SW_RESTORE,
     TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu, WA_INACTIVE, WM_ACTIVATE, WM_APP,
     WM_CLOSE, WM_CREATE,
     WM_DPICHANGED, WM_DROPFILES, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
@@ -46,6 +46,7 @@ use crate::update::UpdateStatus;
 const SETTINGS_CLASS: &str = "TinyASRDesktopSettingsWnd";
 const TIMER_ANIM_ID: usize = 77;
 const WM_APP_MIC_MENU: u32 = WM_APP + 6;
+const WM_APP_SET_PAGE: u32 = WM_APP + 7;
 
 pub static HOTKEY_CAPTURE_RX: Mutex<Option<crossbeam_channel::Receiver<(u32, bool)>>> =
     Mutex::new(None);
@@ -427,41 +428,6 @@ impl SettingsState {
         }
     }
 
-    fn set_page(&mut self, page: Page) {
-        if self.page == page {
-            return;
-        }
-        self.page = page;
-        self.layout = compute_settings_layout(page);
-        self.hovered = None;
-        self.pressed = None;
-        self.focused = None;
-        unsafe {
-            let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-            let (w, h) = scaled_window_size(
-                WIN_W,
-                page.height(),
-                style,
-                WS_EX_CONTROLPARENT,
-                self.dpi,
-            );
-            let _ = SetWindowPos(
-                self.hwnd,
-                None,
-                0,
-                0,
-                w,
-                h,
-                SWP_NOMOVE | SWP_NOZORDER,
-            );
-            let title = wide_null(match page {
-                Page::Home => "Dictor-FA — Home",
-                Page::Settings => "Dictor-FA — Settings",
-            });
-            let _ = SetWindowTextW(self.hwnd, PCWSTR(title.as_ptr()));
-        }
-        self.invalidate();
-    }
 }
 
 impl SettingsWindow {
@@ -562,7 +528,7 @@ impl SettingsWindow {
             st.refresh_theme();
         }
         unsafe {
-            let _ = ShowWindow(self.hwnd, SW_SHOW);
+            let _ = ShowWindow(self.hwnd, SW_RESTORE);
             let _ = SetForegroundWindow(self.hwnd);
         }
     }
@@ -782,8 +748,14 @@ fn show_mic_popup_menu(
 
 fn activate_control(st: &mut SettingsState, id: ControlId) {
     match id {
-        ControlId::NavHome => st.set_page(Page::Home),
-        ControlId::NavSettings => st.set_page(Page::Settings),
+        ControlId::NavHome | ControlId::NavSettings => {
+            let page = if id == ControlId::NavSettings {
+                Page::Settings
+            } else {
+                Page::Home
+            };
+            let _ = unsafe { PostMessageW(Some(st.hwnd), WM_APP_SET_PAGE, WPARAM(page as usize), LPARAM(0)) };
+        }
         // Keyboard activation of Hold-to-Talk toggles a hold cycle.
         ControlId::DictateBtn => {
             if !st.dictate_holding {
@@ -1479,6 +1451,55 @@ unsafe extern "system" fn settings_wnd_proc(
                 let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
                 if let Some(rc) = ptr.as_ref() {
                     rc.borrow_mut().refresh_theme();
+                }
+                LRESULT(0)
+            }
+            WM_APP_SET_PAGE => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let target = if wparam.0 == Page::Settings as usize {
+                        Page::Settings
+                    } else {
+                        Page::Home
+                    };
+                    let (hwnd, dpi, current) = {
+                        let st = rc.borrow();
+                        (st.hwnd, st.dpi, st.page)
+                    };
+                    if current != target {
+                        // Resize with no state borrow held: SetWindowPos sends WM_SIZE,
+                        // which borrows the state.
+                        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+                        let (w, h) = scaled_window_size(
+                            WIN_W,
+                            target.height(),
+                            style,
+                            WS_EX_CONTROLPARENT,
+                            dpi,
+                        );
+                        let _ = SetWindowPos(
+                            hwnd,
+                            None,
+                            0,
+                            0,
+                            w,
+                            h,
+                            SWP_NOMOVE | SWP_NOZORDER,
+                        );
+                        let title = wide_null(match target {
+                            Page::Home => "Dictor-FA — Home",
+                            Page::Settings => "Dictor-FA — Settings",
+                        });
+                        let _ = SetWindowTextW(hwnd, PCWSTR(title.as_ptr()));
+                        if let Ok(mut st) = rc.try_borrow_mut() {
+                            st.page = target;
+                            st.layout = compute_settings_layout(target);
+                            st.hovered = None;
+                            st.pressed = None;
+                            st.focused = None;
+                            st.invalidate();
+                        }
+                    }
                 }
                 LRESULT(0)
             }

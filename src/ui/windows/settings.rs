@@ -17,8 +17,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CREATESTRUCTW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, KillTimer, MF_CHECKED, MF_STRING,
     MF_UNCHECKED, RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER,
-    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_LEFTALIGN,
-    TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu, WA_INACTIVE, WM_ACTIVATE, WM_CLOSE, WM_CREATE,
+    PostMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu, WA_INACTIVE, WM_ACTIVATE, WM_APP,
+    WM_CLOSE, WM_CREATE,
     WM_DPICHANGED, WM_DROPFILES, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WNDCLASSEXW,
     WS_CAPTION, WS_EX_CONTROLPARENT, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
@@ -43,6 +44,7 @@ use crate::update::UpdateStatus;
 
 const SETTINGS_CLASS: &str = "TinyASRDesktopSettingsWnd";
 const TIMER_ANIM_ID: usize = 77;
+const WM_APP_MIC_MENU: u32 = WM_APP + 6;
 
 pub static HOTKEY_CAPTURE_RX: Mutex<Option<crossbeam_channel::Receiver<(u32, bool)>>> =
     Mutex::new(None);
@@ -619,22 +621,41 @@ impl Drop for SettingsWindow {
     }
 }
 
-fn show_mic_popup_menu(st: &mut SettingsState) {
+fn mic_menu_choice(cmd: i32, devices: &[AudioInputDeviceInfo]) -> Option<Option<String>> {
+    if cmd == 1 {
+        Some(None)
+    } else if cmd >= 2 {
+        devices
+            .get((cmd - 2) as usize)
+            .map(|dev| Some(dev.id.clone()))
+    } else {
+        None
+    }
+}
+
+/// Shows the modal device menu with no `SettingsState` borrow held: the menu loop
+/// re-enters `WM_PAINT`, which borrows the state mutably.
+fn show_mic_popup_menu(
+    hwnd: HWND,
+    dpi: u32,
+    selector: RectF,
+    devices: &[AudioInputDeviceInfo],
+    selected: Option<&str>,
+) -> Option<Option<String>> {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else {
-            return;
+            return None;
         };
         let def_w = wide_null("System default");
-        let def_flag = if st.config.input_device_id.is_none() {
+        let def_flag = if selected.is_none() {
             MF_STRING | MF_CHECKED
         } else {
             MF_STRING | MF_UNCHECKED
         };
         let _ = AppendMenuW(menu, def_flag, 1, PCWSTR(def_w.as_ptr()));
-        for (idx, dev) in st.devices.iter().enumerate() {
+        for (idx, dev) in devices.iter().enumerate() {
             let w = wide_null(&dev.name);
-            let checked = st.config.input_device_id.as_deref() == Some(dev.id.as_str());
-            let flag = if checked {
+            let flag = if selected == Some(dev.id.as_str()) {
                 MF_STRING | MF_CHECKED
             } else {
                 MF_STRING | MF_UNCHECKED
@@ -642,40 +663,25 @@ fn show_mic_popup_menu(st: &mut SettingsState) {
             let _ = AppendMenuW(menu, flag, idx + 2, PCWSTR(w.as_ptr()));
         }
 
-        let scale = st.dpi.max(96) as f32 / 96.0;
+        let scale = dpi.max(96) as f32 / 96.0;
         let mut pt = POINT {
-            x: (st.layout.mic_selector.left * scale).round() as i32,
-            y: ((st.layout.mic_selector.bottom + 4.0) * scale).round() as i32,
+            x: (selector.left * scale).round() as i32,
+            y: ((selector.bottom + 4.0) * scale).round() as i32,
         };
-        let _ = ClientToScreen(st.hwnd, &mut pt);
-        let _ = SetForegroundWindow(st.hwnd);
+        let _ = ClientToScreen(hwnd, &mut pt);
+        let _ = SetForegroundWindow(hwnd);
         let cmd = TrackPopupMenu(
             menu,
             TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD,
             pt.x,
             pt.y,
             Some(0),
-            st.hwnd,
+            hwnd,
             None,
         );
         let _ = DestroyMenu(menu);
 
-        if cmd.0 == 1 {
-            st.config.input_device_id = None;
-            let _ = st
-                .action_tx
-                .send(SettingsAction::ConfigUpdated(st.config.clone()));
-            st.invalidate();
-        } else if cmd.0 >= 2 {
-            let idx = (cmd.0 - 2) as usize;
-            if let Some(dev) = st.devices.get(idx) {
-                st.config.input_device_id = Some(dev.id.clone());
-                let _ = st
-                    .action_tx
-                    .send(SettingsAction::ConfigUpdated(st.config.clone()));
-                st.invalidate();
-            }
-        }
+        mic_menu_choice(cmd.0, devices)
     }
 }
 
@@ -743,7 +749,7 @@ fn activate_control(st: &mut SettingsState, id: ControlId) {
             }
         }
         ControlId::MicSelector => {
-            show_mic_popup_menu(st);
+            let _ = unsafe { PostMessageW(Some(st.hwnd), WM_APP_MIC_MENU, WPARAM(0), LPARAM(0)) };
         }
         ControlId::MicTestBtn => {
             st.mic_testing = !st.mic_testing;
@@ -1327,6 +1333,31 @@ unsafe extern "system" fn settings_wnd_proc(
                 }
                 LRESULT(0)
             }
+            WM_APP_MIC_MENU => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let (hwnd, dpi, selector, devices, selected, tx) = {
+                        let st = rc.borrow();
+                        (
+                            st.hwnd,
+                            st.dpi,
+                            st.layout.mic_selector,
+                            st.devices.clone(),
+                            st.config.input_device_id.clone(),
+                            st.action_tx.clone(),
+                        )
+                    };
+                    if let Some(choice) =
+                        show_mic_popup_menu(hwnd, dpi, selector, &devices, selected.as_deref())
+                        && let Ok(mut st) = rc.try_borrow_mut()
+                    {
+                        st.config.input_device_id = choice;
+                        let _ = tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
+                        st.invalidate();
+                    }
+                }
+                LRESULT(0)
+            }
             WM_MOUSEMOVE => {
                 let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
                 if let Some(rc) = ptr.as_ref() {
@@ -1559,5 +1590,18 @@ mod tests {
             Some(ControlId::SwitchAutostart)
         );
         assert_eq!(hit_test_layout(&l, 1.0, 1.0), None);
+    }
+
+    #[test]
+    fn mic_menu_choice_maps_default_device_and_cancel() {
+        let devices = vec![
+            AudioInputDeviceInfo { id: "a".into(), name: "Mic A".into() },
+            AudioInputDeviceInfo { id: "b".into(), name: "Mic B".into() },
+        ];
+        assert_eq!(mic_menu_choice(0, &devices), None);
+        assert_eq!(mic_menu_choice(1, &devices), Some(None));
+        assert_eq!(mic_menu_choice(2, &devices), Some(Some("a".into())));
+        assert_eq!(mic_menu_choice(3, &devices), Some(Some("b".into())));
+        assert_eq!(mic_menu_choice(4, &devices), None);
     }
 }

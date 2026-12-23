@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_WEIGHT_NORMAL,
+    DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL,
     DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
     DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
     DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory,
@@ -29,7 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HRESULT, PCWSTR, s, w};
 
-use crate::ui::theme::{Rgba, ThemeMode, ThemePalette};
+use crate::ui::theme::{Rgba, SettingsLayoutMetrics, ThemeMode, ThemePalette};
 
 /// Прямоугольник в логических DIP-координатах окна.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -284,7 +284,7 @@ impl CanvasResources {
                             wrap: bool,
                             trim: bool|
              -> Result<IDWriteTextFormat, String> {
-                let face = wide_null("Segoe UI");
+                let face = wide_null("Segoe UI Variable");
                 let locale = wide_null("fa-IR");
                 let fmt = dwrite
                     .CreateTextFormat(
@@ -319,15 +319,16 @@ impl CanvasResources {
             };
 
             Ok(Self {
-                fmt_title: make_fmt(15.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, false, true)?,
-                fmt_section: make_fmt(11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, false, false)?,
-                fmt_body: make_fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, false, false, true)?,
-                fmt_body_medium: make_fmt(13.0, DWRITE_FONT_WEIGHT_MEDIUM, false, false, true)?,
-                fmt_body_center: make_fmt(12.5, DWRITE_FONT_WEIGHT_MEDIUM, true, false, true)?,
-                fmt_body_trimmed: make_fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, false, false, true)?,
-                fmt_caption: make_fmt(11.5, DWRITE_FONT_WEIGHT_NORMAL, false, false, true)?,
-                fmt_caption_wrap: make_fmt(11.5, DWRITE_FONT_WEIGHT_NORMAL, false, true, false)?,
-                fmt_keycap: make_fmt(11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, true, false, false)?,
+                // Windows 11 type ramp: caption 12/16, body 14/20, subtitle 20/28.
+                fmt_title: make_fmt(20.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, false, true)?,
+                fmt_section: make_fmt(12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, false, false)?,
+                fmt_body: make_fmt(14.0, DWRITE_FONT_WEIGHT_NORMAL, false, false, true)?,
+                fmt_body_medium: make_fmt(14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, false, true)?,
+                fmt_body_center: make_fmt(14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, true, false, true)?,
+                fmt_body_trimmed: make_fmt(14.0, DWRITE_FONT_WEIGHT_NORMAL, false, false, true)?,
+                fmt_caption: make_fmt(12.0, DWRITE_FONT_WEIGHT_NORMAL, false, false, true)?,
+                fmt_caption_wrap: make_fmt(12.0, DWRITE_FONT_WEIGHT_NORMAL, false, true, false)?,
+                fmt_keycap: make_fmt(12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, true, false, false)?,
                 d2d,
                 dwrite,
                 round_stroke,
@@ -414,12 +415,12 @@ pub fn draw_card(rt: &ID2D1HwndRenderTarget, rect: RectF, radius: f32, palette: 
 }
 
 pub fn draw_focus_ring(rt: &ID2D1HwndRenderTarget, rect: RectF, radius: f32, palette: &ThemePalette) {
-    let Some(b) = brush(rt, palette.accent.with_alpha(0.72)) else {
+    let Some(b) = brush(rt, palette.accent) else {
         return;
     };
     let rr = rect.inset(-2.0, -2.0).rounded(radius + 2.0);
     unsafe {
-        rt.DrawRoundedRectangle(&rr, &b, 1.5, None);
+        rt.DrawRoundedRectangle(&rr, &b, 2.0, None);
     }
 }
 
@@ -431,6 +432,7 @@ pub fn draw_button(
     label: &str,
     style: ButtonStyle,
     hovered: bool,
+    pressed: bool,
     focused: bool,
     disabled: bool,
     icon: Option<IconKind>,
@@ -445,7 +447,7 @@ pub fn draw_button(
     } else {
         match style {
             ButtonStyle::Primary => (
-                if hovered {
+                if hovered || pressed {
                     palette.accent_hover
                 } else {
                     palette.accent
@@ -454,12 +456,14 @@ pub fn draw_button(
                 palette.accent_fg,
             ),
             ButtonStyle::Secondary => (
-                if hovered {
+                if pressed {
                     palette.subtle_hover_bg
-                } else {
+                } else if hovered {
                     palette.subtle_bg
+                } else {
+                    palette.card_bg
                 },
-                if hovered {
+                if hovered || pressed {
                     palette.border_strong
                 } else {
                     palette.border
@@ -467,12 +471,14 @@ pub fn draw_button(
                 palette.text_primary,
             ),
             ButtonStyle::Subtle => (
-                if hovered {
+                if pressed {
+                    palette.subtle_hover_bg
+                } else if hovered {
                     palette.subtle_bg
                 } else {
                     palette.card_bg
                 },
-                if hovered {
+                if hovered || pressed {
                     palette.border_strong
                 } else {
                     palette.border
@@ -480,17 +486,17 @@ pub fn draw_button(
                 palette.text_secondary,
             ),
             ButtonStyle::GhostDanger => (
-                if hovered {
+                if hovered || pressed {
                     palette.danger_soft
                 } else {
                     palette.subtle_bg.with_alpha(0.65)
                 },
-                if hovered {
+                if hovered || pressed {
                     palette.danger.with_alpha(0.45)
                 } else {
                     palette.border
                 },
-                if hovered {
+                if hovered || pressed {
                     palette.danger
                 } else {
                     palette.text_secondary
@@ -499,15 +505,16 @@ pub fn draw_button(
         }
     };
 
+    let radius = SettingsLayoutMetrics::CONTROL_RADIUS;
     if let (Some(fill), Some(stroke)) = (brush(rt, bg), brush(rt, border_col)) {
-        let rr = rect.rounded(8.0);
+        let rr = rect.rounded(radius);
         unsafe {
             rt.FillRoundedRectangle(&rr, &fill);
             rt.DrawRoundedRectangle(&rr, &stroke, 1.0, None);
         }
     }
     if focused && !disabled {
-        draw_focus_ring(rt, rect, 8.0, palette);
+        draw_focus_ring(rt, rect, radius, palette);
     }
 
     if let Some(kind) = icon {
@@ -544,7 +551,7 @@ pub fn draw_keycaps(
             brush(rt, palette.accent_soft),
             brush(rt, palette.accent.with_alpha(0.75)),
         ) {
-            let rr = pill.rounded(6.0);
+            let rr = pill.rounded(SettingsLayoutMetrics::KEYCAP_RADIUS);
             unsafe {
                 rt.FillRoundedRectangle(&rr, &fill);
                 rt.DrawRoundedRectangle(&rr, &stroke, 1.0, None);
@@ -563,23 +570,16 @@ pub fn draw_keycaps(
     let mut x = start_x;
     for (idx, cap) in caps.iter().enumerate() {
         let char_count = cap.chars().count() as f32;
-        let cap_w = (char_count * 7.6 + 16.0).clamp(32.0, 96.0);
+        let cap_w = (char_count * 8.2 + 16.0).clamp(32.0, 96.0);
         if x + cap_w > max_right {
             break;
         }
         let cap_rect = RectF::xywh(x, cy - 12.5, cap_w, 25.0);
-        let shadow_rect = RectF::xywh(x, cy - 11.0, cap_w, 25.0);
-
-        if let Some(sh) = brush(rt, palette.border_strong.with_alpha(0.45)) {
-            unsafe {
-                rt.FillRoundedRectangle(&shadow_rect.rounded(6.0), &sh);
-            }
-        }
         if let (Some(fill), Some(stroke)) = (
-            brush(rt, palette.subtle_bg),
+            brush(rt, palette.card_bg),
             brush(rt, palette.border_strong),
         ) {
-            let rr = cap_rect.rounded(6.0);
+            let rr = cap_rect.rounded(SettingsLayoutMetrics::KEYCAP_RADIUS);
             unsafe {
                 rt.FillRoundedRectangle(&rr, &fill);
                 rt.DrawRoundedRectangle(&rr, &stroke, 1.0, None);
@@ -628,14 +628,14 @@ pub fn draw_segmented(
         brush(rt, palette.subtle_bg),
         brush(rt, palette.border),
     ) {
-        let rr = rect.rounded(8.0);
+        let rr = rect.rounded(SettingsLayoutMetrics::CONTROL_RADIUS);
         unsafe {
             rt.FillRoundedRectangle(&rr, &bg);
             rt.DrawRoundedRectangle(&rr, &border, 1.0, None);
         }
     }
     if focused && !disabled {
-        draw_focus_ring(rt, rect, 8.0, palette);
+        draw_focus_ring(rt, rect, SettingsLayoutMetrics::CONTROL_RADIUS, palette);
     }
 
     let rects = segmented_rects(rect, labels.len());
@@ -650,7 +650,7 @@ pub fn draw_segmented(
                 palette.card_bg
             };
             if let (Some(fill), Some(stroke)) = (brush(rt, fill_col), brush(rt, palette.border)) {
-                let rr = seg.rounded(6.0);
+                let rr = seg.rounded(SettingsLayoutMetrics::KEYCAP_RADIUS);
                 unsafe {
                     rt.FillRoundedRectangle(&rr, &fill);
                     rt.DrawRoundedRectangle(&rr, &stroke, 1.0, None);
@@ -658,7 +658,7 @@ pub fn draw_segmented(
             }
         } else if is_hovered && let Some(hb) = brush(rt, palette.card_bg.with_alpha(0.45)) {
             unsafe {
-                rt.FillRoundedRectangle(&seg.rounded(6.0), &hb);
+                rt.FillRoundedRectangle(&seg.rounded(SettingsLayoutMetrics::KEYCAP_RADIUS), &hb);
             }
         }
 
@@ -743,14 +743,14 @@ pub fn draw_selector(
         palette.border
     };
     if let (Some(fill), Some(stroke)) = (brush(rt, bg), brush(rt, border)) {
-        let rr = rect.rounded(8.0);
+        let rr = rect.rounded(SettingsLayoutMetrics::CONTROL_RADIUS);
         unsafe {
             rt.FillRoundedRectangle(&rr, &fill);
             rt.DrawRoundedRectangle(&rr, &stroke, 1.0, None);
         }
     }
     if focused {
-        draw_focus_ring(rt, rect, 8.0, palette);
+        draw_focus_ring(rt, rect, SettingsLayoutMetrics::CONTROL_RADIUS, palette);
     }
 
     let cy = (rect.top + rect.bottom) * 0.5;
@@ -857,7 +857,7 @@ pub fn draw_dropzone(
         palette.border_strong
     };
     if let (Some(fill), Some(stroke)) = (brush(rt, bg), brush(rt, stroke_col)) {
-        let rr = rect.rounded(10.0);
+        let rr = rect.rounded(SettingsLayoutMetrics::CARD_RADIUS);
         unsafe {
             rt.FillRoundedRectangle(&rr, &fill);
             rt.DrawRoundedRectangle(&rr, &stroke, if drag_hover { 1.6 } else { 1.2 }, Some(&res.dashed_stroke));

@@ -133,9 +133,9 @@ fn compute_settings_layout() -> SettingsLayout {
     let sh = DICTATE_SHIFT;
 
     SettingsLayout {
-        header_badge: RectF::xywh(pad, 14.0, 32.0, 32.0),
-        header_title: RectF::xywh(pad + 42.0, 11.0, cw - 42.0, 20.0),
-        header_sub: RectF::xywh(pad + 42.0, 31.0, cw - 42.0, 16.0),
+        header_badge: RectF::xywh(pad, 12.0, 32.0, 32.0),
+        header_title: RectF::xywh(pad + 44.0, 12.0, cw - 44.0, 24.0),
+        header_sub: RectF::xywh(pad + 44.0, 36.0, cw - 44.0, 16.0),
 
         // DICTATE NOW card (top): hold button + transcript box + copy/clear + status.
         card_dictate: RectF::xywh(pad, 56.0, cw, 120.0),
@@ -835,7 +835,7 @@ fn paint_settings(st: &mut SettingsState) {
 
         // Шапка
         if let Some(badge_bg) = brush(rt, p.accent_soft) {
-            rt.FillRoundedRectangle(&l.header_badge.rounded(9.0), &badge_bg);
+            rt.FillRoundedRectangle(&l.header_badge.rounded(SettingsLayoutMetrics::CARD_RADIUS), &badge_bg);
         }
         draw_icon(
             rt,
@@ -863,15 +863,16 @@ fn paint_settings(st: &mut SettingsState) {
         // DICTATE NOW card (in-app dictation, bypasses hotkey/tray — task §1-2)
         draw_card(rt, l.card_dictate, SettingsLayoutMetrics::CARD_RADIUS, &p);
         let sec0 = RectF::xywh(l.card_dictate.left + 12.0, l.card_dictate.top + 8.0, 200.0, 16.0);
-        draw_text(rt, "DICTATE NOW", &res.fmt_section, sec0, p.text_secondary);
+        draw_text(rt, "Dictate now", &res.fmt_section, sec0, p.text_secondary);
 
         draw_button(
             rt,
             res,
             l.btn_dictate,
-            if st.dictate_holding { "Listening..." } else { "Hold to Talk" },
+            if st.dictate_holding { "Listening..." } else { "Hold to talk" },
             ButtonStyle::Primary,
             st.hovered == Some(ControlId::DictateBtn),
+            st.pressed == Some(ControlId::DictateBtn),
             st.focused == Some(ControlId::DictateBtn),
             false,
             None,
@@ -884,6 +885,7 @@ fn paint_settings(st: &mut SettingsState) {
             "Copy",
             ButtonStyle::Secondary,
             st.hovered == Some(ControlId::DictateCopyBtn),
+            st.pressed == Some(ControlId::DictateCopyBtn),
             st.focused == Some(ControlId::DictateCopyBtn),
             st.dictate_text.trim().is_empty() || st.dictate_holding,
             None,
@@ -896,6 +898,7 @@ fn paint_settings(st: &mut SettingsState) {
             "Clear",
             ButtonStyle::Secondary,
             st.hovered == Some(ControlId::DictateClearBtn),
+            st.pressed == Some(ControlId::DictateClearBtn),
             st.focused == Some(ControlId::DictateClearBtn),
             false,
             None,
@@ -903,11 +906,11 @@ fn paint_settings(st: &mut SettingsState) {
         );
 
         // Transcript box (readonly display, wrapped text)
-        if let Some(box_brush) = brush(rt, p.subtle_bg) {
-            rt.FillRoundedRectangle(&l.dictate_box.rounded(6.0), &box_brush);
+        if let Some(box_brush) = brush(rt, p.card_bg) {
+            rt.FillRoundedRectangle(&l.dictate_box.rounded(SettingsLayoutMetrics::CONTROL_RADIUS), &box_brush);
         }
         if let Some(border_brush) = brush(rt, p.border) {
-            rt.DrawRoundedRectangle(&l.dictate_box.rounded(6.0), &border_brush, 1.0, None);
+            rt.DrawRoundedRectangle(&l.dictate_box.rounded(SettingsLayoutMetrics::CONTROL_RADIUS), &border_brush, 1.0, None);
         }
         let box_text = if st.dictate_text.trim().is_empty() {
             "Hold the button and speak Persian...".to_string()
@@ -933,7 +936,7 @@ fn paint_settings(st: &mut SettingsState) {
         // Карточка 1: Диктовка
         draw_card(rt, l.card_dictation, SettingsLayoutMetrics::CARD_RADIUS, &p);
         let sec1 = RectF::xywh(l.card_dictation.left + 12.0, l.card_dictation.top + 8.0, 200.0, 16.0);
-        draw_text(rt, "DICTATION", &res.fmt_section, sec1, p.text_secondary);
+        draw_text(rt, "Dictation", &res.fmt_section, sec1, p.text_secondary);
 
         draw_text(
             rt,
@@ -963,6 +966,7 @@ fn paint_settings(st: &mut SettingsState) {
             if st.capturing_hotkey { "Cancel (Esc)" } else { "Change..." },
             ButtonStyle::Secondary,
             st.hovered == Some(ControlId::HotkeyBtn),
+            st.pressed == Some(ControlId::HotkeyBtn),
             st.focused == Some(ControlId::HotkeyBtn),
             false,
             None,
@@ -1036,7 +1040,7 @@ fn paint_settings(st: &mut SettingsState) {
         // Карточка 2: Микрофон
         draw_card(rt, l.card_mic, SettingsLayoutMetrics::CARD_RADIUS, &p);
         let sec2 = RectF::xywh(l.card_mic.left + 12.0, l.card_mic.top + 8.0, 200.0, 16.0);
-        draw_text(rt, "MICROPHONE", &res.fmt_section, sec2, p.text_secondary);
+        draw_text(rt, "Microphone", &res.fmt_section, sec2, p.text_secondary);
 
         let mic_name = st.selected_mic_label();
         draw_selector(
@@ -1068,6 +1072,7 @@ fn paint_settings(st: &mut SettingsState) {
                 ButtonStyle::Secondary
             },
             st.hovered == Some(ControlId::MicTestBtn),
+            st.pressed == Some(ControlId::MicTestBtn),
             st.focused == Some(ControlId::MicTestBtn),
             false,
             None,
@@ -1077,7 +1082,7 @@ fn paint_settings(st: &mut SettingsState) {
         // Карточка 3: Система и обновления
         draw_card(rt, l.card_system, SettingsLayoutMetrics::CARD_RADIUS, &p);
         let sec3 = RectF::xywh(l.card_system.left + 12.0, l.card_system.top + 8.0, 240.0, 16.0);
-        draw_text(rt, "SYSTEM & UPDATES", &res.fmt_section, sec3, p.text_secondary);
+        draw_text(rt, "System and updates", &res.fmt_section, sec3, p.text_secondary);
 
         let switch_labels = [
             "Live text in floating pill",
@@ -1160,6 +1165,7 @@ fn paint_settings(st: &mut SettingsState) {
             &upd_label,
             upd_style,
             st.hovered == Some(ControlId::UpdateBtn),
+            st.pressed == Some(ControlId::UpdateBtn),
             st.focused == Some(ControlId::UpdateBtn),
             !upd_enabled,
             None,
@@ -1172,13 +1178,14 @@ fn paint_settings(st: &mut SettingsState) {
             "What's new",
             ButtonStyle::Subtle,
             st.hovered == Some(ControlId::ReleaseNotesBtn),
+            st.pressed == Some(ControlId::ReleaseNotesBtn),
             st.focused == Some(ControlId::ReleaseNotesBtn),
             false,
             None,
             &p,
         );
 
-        // Футер
+        // Command bar
         draw_button(
             rt,
             res,
@@ -1186,6 +1193,7 @@ fn paint_settings(st: &mut SettingsState) {
             "Transcribe audio...",
             ButtonStyle::Secondary,
             st.hovered == Some(ControlId::ImportBtn),
+            st.pressed == Some(ControlId::ImportBtn),
             st.focused == Some(ControlId::ImportBtn),
             false,
             Some(IconKind::AudioFile),
@@ -1198,6 +1206,7 @@ fn paint_settings(st: &mut SettingsState) {
             "Quit",
             ButtonStyle::GhostDanger,
             st.hovered == Some(ControlId::ExitBtn),
+            st.pressed == Some(ControlId::ExitBtn),
             st.focused == Some(ControlId::ExitBtn),
             false,
             None,
@@ -1210,6 +1219,7 @@ fn paint_settings(st: &mut SettingsState) {
             "Minimize",
             ButtonStyle::Primary,
             st.hovered == Some(ControlId::MinimizeBtn),
+            st.pressed == Some(ControlId::MinimizeBtn),
             st.focused == Some(ControlId::MinimizeBtn),
             false,
             None,

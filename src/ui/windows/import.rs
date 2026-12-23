@@ -464,6 +464,7 @@ fn paint_import(st: &mut ImportState) {
             "Choose file...",
             ButtonStyle::Primary,
             st.hovered == Some(ImportControlId::ChooseBtn),
+            st.pressed == Some(ImportControlId::ChooseBtn),
             st.focused == Some(ImportControlId::ChooseBtn),
             st.busy,
             None,
@@ -508,6 +509,7 @@ fn paint_import(st: &mut ImportState) {
             "Cancel",
             ButtonStyle::Secondary,
             st.hovered == Some(ImportControlId::CancelBtn),
+            st.pressed == Some(ImportControlId::CancelBtn),
             st.focused == Some(ImportControlId::CancelBtn),
             !st.busy,
             None,
@@ -527,17 +529,17 @@ fn paint_import(st: &mut ImportState) {
         draw_card(rt, l.card_result, ImportLayoutMetrics::CARD_RADIUS, &p);
         draw_text(
             rt,
-            "TRANSCRIPT",
+            "Transcript",
             &res.fmt_section,
             RectF::xywh(l.card_result.left + 12.0, l.card_result.top + 10.0, 250.0, 16.0),
             p.text_secondary,
         );
 
         if let (Some(fill), Some(stroke)) = (
-            super::canvas::brush(rt, p.subtle_bg),
+            super::canvas::brush(rt, p.card_bg),
             super::canvas::brush(rt, p.border),
         ) {
-            let rr = l.edit_frame.rounded(8.0);
+            let rr = l.edit_frame.rounded(ImportLayoutMetrics::CONTROL_RADIUS);
             rt.FillRoundedRectangle(&rr, &fill);
             rt.DrawRoundedRectangle(&rr, &stroke, 1.0, None);
         }
@@ -550,6 +552,7 @@ fn paint_import(st: &mut ImportState) {
             "Copy",
             ButtonStyle::Secondary,
             st.hovered == Some(ImportControlId::CopyBtn),
+            st.pressed == Some(ImportControlId::CopyBtn),
             st.focused == Some(ImportControlId::CopyBtn),
             !has_text,
             Some(IconKind::Copy),
@@ -562,6 +565,7 @@ fn paint_import(st: &mut ImportState) {
             "Save TXT...",
             ButtonStyle::Primary,
             st.hovered == Some(ImportControlId::SaveBtn),
+            st.pressed == Some(ImportControlId::SaveBtn),
             st.focused == Some(ImportControlId::SaveBtn),
             !has_text,
             Some(IconKind::Save),

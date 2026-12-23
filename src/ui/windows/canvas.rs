@@ -482,7 +482,7 @@ pub fn draw_button(
                 palette.accent,
                 palette.accent_fg,
             ),
-            ButtonStyle::Secondary => (
+            ButtonStyle::Secondary | ButtonStyle::Subtle => (
                 if pressed {
                     palette.subtle_hover_bg
                 } else if hovered {
@@ -495,22 +495,11 @@ pub fn draw_button(
                 } else {
                     palette.border
                 },
-                palette.text_primary,
-            ),
-            ButtonStyle::Subtle => (
-                if pressed {
-                    palette.subtle_hover_bg
-                } else if hovered {
-                    palette.subtle_bg
+                if matches!(style, ButtonStyle::Secondary) {
+                    palette.text_primary
                 } else {
-                    palette.card_bg
+                    palette.text_secondary
                 },
-                if hovered || pressed {
-                    palette.border_strong
-                } else {
-                    palette.border
-                },
-                palette.text_secondary,
             ),
             ButtonStyle::GhostDanger => (
                 if hovered || pressed {

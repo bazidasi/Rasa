@@ -23,15 +23,15 @@ jobs:
         run: cargo test --release --locked
       - name: Build release binary
         run: cargo build --release --locked
-      - name: Stage dictor-fa.exe
+      - name: Stage rasa.exe
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release-win | Out-Null
-          Copy-Item "target\release\dictor-fa.exe" "release-win\dictor-fa.exe" -Force
+          Copy-Item "target\release\rasa.exe" "release-win\rasa.exe" -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: dictor-fa-windows-x64
-          path: release-win/dictor-fa.exe
+          name: rasa-windows-x64
+          path: release-win/rasa.exe
 
   build-macos:
     name: Build macOS Apple Silicon (arm64)
@@ -85,7 +85,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: dictor-fa-windows-x64
+          name: rasa-windows-x64
           path: release-assets
       - uses: actions/download-artifact@v4
         with:
@@ -95,7 +95,7 @@ jobs:
         run: |
           cp LICENSE NOTICE THIRD_PARTY_LICENSES.md release-assets/
           cd release-assets
-          sha256sum dictor-fa.exe Dictor-macos-arm64.zip Dictor-macos-arm64.dmg > SHA256SUMS.txt
+          sha256sum rasa.exe Dictor-macos-arm64.zip Dictor-macos-arm64.dmg > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -108,7 +108,7 @@ jobs:
             Автономное десктоп-приложение на чистом **Rust** (`tinyasr` Zipformer2 `en-ru-uk` + `Silero VAD`) без Python, Electron, FFmpeg и видеокарты (**0 ГБ VRAM**).
 
             ### Скачать
-            - **Windows 10/11 x64:** [`dictor-fa.exe`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/dictor-fa.exe) — портативный единый `.exe` со встроенными весами.
+            - **Windows 10/11 x64:** [`rasa.exe`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/rasa.exe) — портативный единый `.exe` со встроенными весами.
             - **macOS (Apple Silicon / arm64):** [`Dictor-macos-arm64.dmg`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Dictor-macos-arm64.dmg) или [`Dictor-macos-arm64.zip`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Dictor-macos-arm64.zip) (`Dictor.app`).
               *Если macOS блокирует первый запуск:* без платной нотаризации Apple (при `ad-hoc` или локальной подписи) Gatekeeper блокирует файлы из браузера (на macOS 15 Sequoia+ способ «ПКМ → Открыть» больше не работает). Перетащите `Dictor.app` в `/Applications`, затем либо откройте **Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть»** (после первой попытки запуска), либо выполните в **Терминале** `xattr -dr com.apple.quarantine /Applications/Dictor.app` (подробная памятка — в файле `Как открыть на Mac.txt` внутри `.dmg`). После запуска выдайте права **«Микрофон»** и **«Универсальный доступ»** (*Accessibility*). При сборке с постоянным сертификатом из секрета `MACOS_CERT_P12` автообновления внутри приложения сохраняют доверие и выданные права без повторного сброса.
 

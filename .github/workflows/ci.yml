@@ -27,12 +27,12 @@ jobs:
       - name: Verify PE binary exists
         shell: pwsh
         run: |
-          $bin = Get-Item "target\release\dictor-fa.exe"
-          Write-Host "Built dictor-fa.exe ($($bin.Length) bytes)"
+          $bin = Get-Item "target\release\rasa.exe"
+          Write-Host "Built rasa.exe ($($bin.Length) bytes)"
       - uses: actions/upload-artifact@v4
         with:
-          name: dictor-fa-windows-x64
-          path: target/release/dictor-fa.exe
+          name: rasa-windows-x64
+          path: target/release/rasa.exe
 
   macos:
     name: macOS (Apple Silicon arm64)

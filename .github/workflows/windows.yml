@@ -37,18 +37,18 @@ jobs:
         run: |
           # 1.5s of 16 kHz mono silence must exit 0 with empty output.
           python -c "import wave; w=wave.open('silence.wav','wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(bytes(48000)); w.close()"
-          $out = (& "target/release/dictor-fa.exe" transcribe silence.wav --lang fa | Out-String)
+          $out = (& "target/release/rasa.exe" transcribe silence.wav --lang fa | Out-String)
           if ($LASTEXITCODE -ne 0) { throw "transcribe exited $LASTEXITCODE" }
           if ($out.Trim() -ne "") { throw "expected empty transcript, got: $out" }
-          $out = (& "target/release/dictor-fa.exe" transcribe silence.wav --lang fa --srt | Out-String)
+          $out = (& "target/release/rasa.exe" transcribe silence.wav --lang fa --srt | Out-String)
           if ($LASTEXITCODE -ne 0) { throw "transcribe --srt exited $LASTEXITCODE" }
           if ($out.Trim() -ne "") { throw "expected empty SRT, got: $out" }
           Write-Host "transcribe CLI smoke passed"
       - name: Upload exe
         uses: actions/upload-artifact@v4
         with:
-          name: dictor-fa-windows-x64
-          path: target/release/dictor-fa.exe
+          name: rasa-windows-x64
+          path: target/release/rasa.exe
 
   installer:
     name: Build Inno Setup installer
@@ -58,7 +58,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: dictor-fa-windows-x64
+          name: rasa-windows-x64
           path: dist
       - name: Install Inno Setup
         shell: pwsh
@@ -90,7 +90,7 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item LICENSE, NOTICE -Destination dist/
-          (Get-FileHash dist/dictor-fa.exe -Algorithm SHA256).Hash + "  dictor-fa.exe" | Out-File dist/SHA256SUMS.txt -Encoding ascii
+          (Get-FileHash dist/rasa.exe -Algorithm SHA256).Hash + "  rasa.exe" | Out-File dist/SHA256SUMS.txt -Encoding ascii
           $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           "APP_VERSION=$ver" | Out-File -Append $env:GITHUB_ENV -Encoding ascii
           Write-Host "installer inputs staged (version $ver)"
@@ -102,7 +102,7 @@ jobs:
           Get-Item installer/Output/*.exe | ForEach-Object { Write-Host "$($_.Name) $($_.Length) bytes" }
       - uses: actions/upload-artifact@v4
         with:
-          name: dictor-fa-setup
+          name: rasa-setup
           path: installer/Output/*.exe
 
   release:
@@ -115,19 +115,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: dictor-fa-windows-x64
+          name: rasa-windows-x64
           path: release-assets
       - uses: actions/download-artifact@v4
         with:
-          name: dictor-fa-setup
+          name: rasa-setup
           path: release-assets
       - name: Prepare checksums and license
         shell: pwsh
         run: |
           Copy-Item LICENSE, NOTICE -Destination release-assets/
           Push-Location release-assets
-          (Get-FileHash dictor-fa.exe -Algorithm SHA256).Hash + "  dictor-fa.exe" | Out-File SHA256SUMS.txt -Encoding ascii
-          Get-ChildItem dictor-fa-setup-*.exe | ForEach-Object {
+          (Get-FileHash rasa.exe -Algorithm SHA256).Hash + "  rasa.exe" | Out-File SHA256SUMS.txt -Encoding ascii
+          Get-ChildItem rasa-setup-*.exe | ForEach-Object {
             (Get-FileHash $_.Name -Algorithm SHA256).Hash + "  $($_.Name)" | Out-File SHA256SUMS.txt -Encoding ascii -Append
           }
           Get-Content SHA256SUMS.txt
@@ -135,11 +135,11 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: "Dictor-FA ${{ github.ref_name }}"
+          name: "rasa ${{ github.ref_name }}"
           body: |
-            Dictor-FA ${{ github.ref_name }} — offline Persian dictation (tinyasr en-fa).
-            Portable: dictor-fa.exe (no install, no DLL, no network).
-            Setup: dictor-fa-setup-0.3.1.exe (per-user, no admin).
+            rasa ${{ github.ref_name }} — offline Persian dictation (tinyasr en-fa).
+            Portable: rasa.exe (no install, no DLL, no network).
+            Setup: rasa-setup-0.3.1.exe (per-user, no admin).
             Hold Right-Ctrl to talk, release to commit. Double-tap Left-Ctrl = hands-free. Ctrl+Win fallback.
             GPL-3.0-or-later. Source + Cargo.lock in repo. Models: en-fa 60M int4 (YODAS v3 CC-BY-3.0), Silero VAD MIT.
             SmartScreen: unsigned build → More info → Run anyway.

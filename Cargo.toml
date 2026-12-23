@@ -3,14 +3,14 @@ name = "tinyasr-desktop"
 version = "0.3.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "Dictor-FA — offline Windows and macOS speech-to-text and audio transcription in Rust powered by tinyasr (Zipformer2 en-fa + Silero VAD)"
-repository = "https://github.com/Nassami1/dictor-fa"
+description = "Rasa - offline Windows and macOS speech-to-text and audio transcription in Rust powered by tinyasr (Zipformer2 en-fa + Silero VAD)"
+repository = "https://github.com/bazidasi/Rasa"
 readme = "README.md"
 keywords = ["tinyasr", "zipformer", "speech-to-text", "asr", "windows", "macos", "persian", "farsi"]
 categories = ["multimedia::audio", "accessibility"]
 
 [[bin]]
-name = "dictor-fa"
+name = "rasa"
 path = "src/main.rs"
 
 [dependencies]

@@ -45,7 +45,7 @@ use super::canvas::{
 use crate::storage::config::LanguageMode;
 use crate::ui::theme::{CONTROL_RADIUS, ImportLayoutMetrics, ThemePalette, language_segment_label};
 
-const TITLE: PCWSTR = w!("Dictor-FA — File Transcription");
+const TITLE: PCWSTR = w!("Rasa — File Transcription");
 
 pub enum ImportAction {
     Choose,

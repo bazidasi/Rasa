@@ -11,7 +11,7 @@ fn show_error_box(msg: &str) {
     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
     use windows::core::PCWSTR;
 
-    let title: Vec<u16> = "Dictor-FA — Error"
+    let title: Vec<u16> = "Rasa — Error"
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
@@ -32,11 +32,11 @@ fn show_error_box(msg: &str) {
     use objc2_app_kit::{NSAlert, NSAlertStyle};
     use objc2_foundation::NSString;
 
-    eprintln!("Dictor-FA — Error: {msg}");
+    eprintln!("Rasa - Error: {msg}");
     if let Some(mtm) = MainThreadMarker::new() {
         let alert = NSAlert::new(mtm);
         alert.setAlertStyle(NSAlertStyle::Critical);
-        alert.setMessageText(&NSString::from_str("Dictor-FA — Error"));
+        alert.setMessageText(&NSString::from_str("Rasa - Error"));
         alert.setInformativeText(&NSString::from_str(msg));
         alert.runModal();
     }
@@ -44,7 +44,7 @@ fn show_error_box(msg: &str) {
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn show_error_box(msg: &str) {
-    eprintln!("Dictor-FA — Error: {msg}");
+    eprintln!("Rasa - Error: {msg}");
 }
 
 fn main() {

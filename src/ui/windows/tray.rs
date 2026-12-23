@@ -120,7 +120,7 @@ impl TrayController {
             guidItem: TRAY_GUID,
             ..Default::default()
         };
-        copy_wide_slice(&mut nid.szTip, "Dictor-FA — Ready to dictate");
+        copy_wide_slice(&mut nid.szTip, "Rasa — Ready to dictate");
 
         // Clear any stale entry for this identity first (e.g. a crashed
         // previous instance or the old dictor.exe tray-resident), then retry
@@ -207,8 +207,8 @@ impl TrayController {
             IconState::Idle => {
                 if self.update_status.has_tray_badge() {
                     let tip = match self.update_status.available_target() {
-                        Some(target) => format!("Dictor-FA — Update {} available", target.tag),
-                        None => "Dictor-FA — Updating...".to_string(),
+                        Some(target) => format!("Rasa — Update {} available", target.tag),
+                        None => "Rasa — Updating...".to_string(),
                     };
                     (self.icon_idle_update, tip)
                 } else {
@@ -216,17 +216,17 @@ impl TrayController {
                     // tray users can verify the hook is live (task §5).
                     (
                         self.icon_idle,
-                        format!("Dictor-FA — Hold {hotkey_label} to dictate (armed)"),
+                        format!("Rasa — Hold {hotkey_label} to dictate (armed)"),
                     )
                 }
             }
             IconState::Listening => (
                 self.icon_listening,
-                format!("Dictor-FA — Recording... (hold {hotkey_label})"),
+                format!("Rasa — Recording... (hold {hotkey_label})"),
             ),
             IconState::Paused => (
                 self.icon_paused,
-                "Dictor-FA — Hotkey paused (right-click tray to resume)".to_string(),
+                "Rasa — Hotkey paused (right-click tray to resume)".to_string(),
             ),
         };
         let mut nid = NOTIFYICONDATAW {
@@ -264,7 +264,7 @@ impl TrayController {
                 guidItem: TRAY_GUID,
                 ..Default::default()
             };
-            copy_wide_slice(&mut nid.szInfoTitle, "Dictor-FA — Update available");
+            copy_wide_slice(&mut nid.szInfoTitle, "Rasa — Update available");
             let body = format!(
                 "Version {} is out. Right-click the tray icon to update in one click.",
                 target.tag

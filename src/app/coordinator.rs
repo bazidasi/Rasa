@@ -477,12 +477,12 @@ impl AppCoordinator {
                 {
                     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW};
                     use windows::core::PCWSTR;
-                    let title: Vec<u16> = "Dictor-FA — About"
+                    let title: Vec<u16> = "Rasa - About"
                         .encode_utf16()
                         .chain(std::iter::once(0))
                         .collect();
                     let body: Vec<u16> = format!(
-                        "Dictor-FA {}\nOffline speech-to-text (tinyasr en-fa + Silero VAD).\nHold {} to dictate (FA/EN), double-tap Left Ctrl for hands-free.\nData: %APPDATA%\\TinyASR-FA\nSource: {REPO_URL}\nGPL-3.0-or-later.",
+                        "Rasa {}\nOffline speech-to-text (tinyasr en-fa + Silero VAD).\nHold {} to dictate (FA/EN), double-tap Left Ctrl for hands-free.\nData: %APPDATA%\\TinyASR-FA\nSource: {REPO_URL}\nGPL-3.0-or-later.",
                         crate::update::current_version(),
                         self.config.hotkey.display_label()
                     )

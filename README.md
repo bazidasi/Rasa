@@ -14,6 +14,15 @@
 
 نسخهٔ مک این نرم‌افزار در دسترس است. برای دریافت فایل‌ها و راهنمای نصب، به بخش [Releases](https://github.com/bazidasi/Rasa/releases) مراجعه کنید.
 
+## Screenshots
+
+![Rasa demo: offline Persian dictation with English and punctuation](docs/screenshots/demo-dictation.png)
+
+<sub>Demo still — the floating pill records while Right-Ctrl is held, then pastes the recognized text into the focused field.</sub>
+
+![Rasa brand board](docs/screenshots/brand-board.png)
+
+
 # Introduction
 
 **Rasa** is a completely **offline Persian and English dictation app for Windows 10/11 x64**, written in pure Rust. Hold a key, speak, release the key, and the recognized text is pasted into any focused text field — Notepad, Telegram, web browsers, ChatGPT, Obsidian, terminals, and more. It does not require Python, Electron, FFmpeg, a local server, a GPU, network access, or administrator rights.

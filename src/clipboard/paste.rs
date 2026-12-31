@@ -210,6 +210,24 @@ mod imp {
         owner.open()?.replace(vec![data])
     }
 
+    pub fn read_text_from_clipboard() -> Result<String, String> {
+        let owner = ClipboardOwner::new()?;
+        let _guard = owner.open()?;
+        let handle = unsafe { GetClipboardData(CF_UNICODETEXT.0 as u32) }
+            .map_err(|_| "No text on the clipboard".to_string())?;
+        let ptr = unsafe { GlobalLock(HGLOBAL(handle.0)) } as *const u16;
+        if ptr.is_null() {
+            return Err("Could not read the clipboard".into());
+        }
+        let mut len = 0usize;
+        while unsafe { *ptr.add(len) } != 0 && len < 1_000_000 {
+            len += 1;
+        }
+        let text = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(ptr, len) });
+        let _ = unsafe { GlobalUnlock(HGLOBAL(handle.0)) };
+        Ok(text)
+    }
+
     fn wait_for_modifiers() -> Result<(), String> {
         let modifiers = [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN];
         let deadline = Instant::now() + Duration::from_millis(750);
@@ -412,6 +430,13 @@ mod imp {
         }
     }
 
+    pub fn read_text_from_clipboard() -> Result<String, String> {
+        let pb = NSPasteboard::generalPasteboard();
+        pb.stringForType(unsafe { NSPasteboardTypeString })
+            .map(|s| s.to_string())
+            .ok_or_else(|| "No text on the clipboard".to_string())
+    }
+
     pub fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
         let pb = NSPasteboard::generalPasteboard();
         pb.clearContents();
@@ -546,4 +571,7 @@ mod imp {
     }
 }
 
-pub use imp::{WindowTarget, copy_text_to_clipboard, current_target, paste_text_and_restore};
+pub use imp::{
+    WindowTarget, copy_text_to_clipboard, current_target, paste_text_and_restore,
+    read_text_from_clipboard,
+};

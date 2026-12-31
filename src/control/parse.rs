@@ -60,6 +60,9 @@ pub enum ControlCommand {
     OpenFolder(String),
     ShowControls,
     ClickNumbered(u32),
+    ReplaceText { from: String, to: String },
+    Correction(String),
+    ShowGuide,
 }
 
 impl ControlCommand {
@@ -117,6 +120,9 @@ impl ControlCommand {
             ControlCommand::OpenFolder(f) => format!("📁 {f}"),
             ControlCommand::ShowControls => "🔢 کنترل‌ها".into(),
             ControlCommand::ClickNumbered(n) => format!("🖱 شماره {n}"),
+            ControlCommand::ReplaceText { from, to } => format!("🔁 {from} ← {to}"),
+            ControlCommand::Correction(text) => format!("✏️ {text}"),
+            ControlCommand::ShowGuide => "❓ راهنما".into(),
         }
     }
 }
@@ -439,6 +445,10 @@ const PHRASES: &[(&[&str], ControlCommand)] = &[
         &["کنترل ها رو نشون بده", "کنترلها رو نشون بده", "شماره ها رو نشون بده", "show controls", "show numbers"],
         ControlCommand::ShowControls,
     ),
+    (
+        &["چی میتونم بگم", "چی می تونم بگم", "چه فرمان هایی داری", "راهنما", "کمک", "help", "what can i say"],
+        ControlCommand::ShowGuide,
+    ),
 ];
 
 /// Spoken Persian control names -> names English UIs actually expose via
@@ -595,6 +605,124 @@ fn parse_click(norm: &str) -> Option<ControlCommand> {
     Some(ControlCommand::ClickControl(name.to_string()))
 }
 
+/// Free word order + synonyms + pronouns/filler: «لطفا کپی بگیر»,
+/// «پایین اسکرولش کن», «تب رو جدید باز کن», «صدا رو بیشتر کن».
+/// Token-set matching; only fires on short utterances so dictation
+/// sentences containing these words stay text.
+fn parse_flexible(norm: &str) -> Option<ControlCommand> {
+    let filler = ["لطفا", "لطفاً", "میشه", "می‌شه", "خواهشا", "رفیق", "رو", "را", "ش", "کن", "بکن", "please"];
+    let tokens: Vec<&str> = norm
+        .split_whitespace()
+        .filter(|tok| !filler.contains(tok))
+        .collect();
+    if tokens.is_empty() || tokens.len() > 5 {
+        return None;
+    }
+    let has = |words: &[&str]| tokens.iter().any(|tok| words.contains(tok));
+    let all_known = |words: &[&str]| tokens.iter().all(|tok| words.contains(tok));
+    use ControlCommand::*;
+    // Tabs / media first (object + action in any order).
+    if has(&["تب", "tab"]) {
+        if has(&["جدید", "new", "باز"]) { return Some(NewTab); }
+        if has(&["ببند", "بستن", "close"]) { return Some(CloseTab); }
+        if has(&["بعدی", "next"]) { return Some(NextTab); }
+        if has(&["قبلی", "previous", "prev"]) { return Some(PrevTab); }
+        if has(&["برگردون", "reopen"]) { return Some(ReopenTab); }
+    }
+    if has(&["آهنگ", "ترک", "موزیک", "song", "track"]) {
+        if has(&["بعدی", "next"]) { return Some(MediaNext); }
+        if has(&["قبلی", "previous", "prev"]) { return Some(MediaPrev); }
+    }
+    if has(&["اسکرول", "scroll"]) || (has(&["برو", "go"]) && has(&["پایین", "بالا", "چپ", "راست"])) {
+        if has(&["چپ", "left"]) { return Some(ScrollLeft); }
+        if has(&["راست", "right"]) { return Some(ScrollRight); }
+        if has(&["بالا", "up"]) { return Some(ScrollUp); }
+        return Some(ScrollDown);
+    }
+    if has(&["صدا", "volume"]) {
+        if has(&["قطع", "بی", "mute"]) { return Some(Mute); }
+        if has(&["کم", "کمتر", "down", "lower"]) { return Some(VolumeDown); }
+        if has(&["زیاد", "بیشتر", "up", "higher"]) { return Some(VolumeUp); }
+    }
+    if has(&["پنجره", "window"]) {
+        if has(&["ببند", "بستن", "close"]) { return Some(CloseWindow); }
+        if has(&["کوچیک", "کوچک", "minimize"]) { return Some(MinimizeWindow); }
+        if has(&["بزرگ", "maximize"]) { return Some(MaximizeWindow); }
+        if has(&["بعدی", "next"]) { return Some(NextWindow); }
+    }
+    if has(&["حذف", "delete"]) {
+        if has(&["جمله", "sentence"]) { return Some(DeleteSentence); }
+        if has(&["کلمه", "word"]) { return Some(DeleteWord); }
+    }
+    if has(&["انتخاب", "select"]) && has(&["همه", "all"]) { return Some(SelectAll); }
+    if has(&["دوباره", "redo"]) && has(&["انجام", "redo"]) { return Some(Redo); }
+    // Single-verb commands with any filler around them.
+    let verb_map: &[(&[&str], ControlCommand)] = &[
+        (&["کپی", "copy"], Copy),
+        (&["پیست", "بچسبون", "paste"], Paste),
+        (&["کات", "cut"], Cut),
+        (&["ذخیره", "save"], Save),
+        (&["برگردون", "واگرد", "undo"], Undo),
+        (&["رفرش", "تازه", "refresh", "reload"], Refresh),
+        (&["اینتر", "enter"], Enter),
+        (&["اسکیپ", "escape"], Escape),
+        (&["پخش", "مکث", "play", "pause"], MediaPlayPause),
+    ];
+    for (words, command) in verb_map {
+        if has(words) && all_known(&[words, &["بگیر", "بزن", "بده", "ش", "it", "this"][..]].concat()) {
+            return Some(command.clone());
+        }
+    }
+    if has(&["اسکرین", "screenshot"]) { return Some(Screenshot); }
+    None
+}
+
+/// «X رو با Y عوض کن» / «X با Y عوض کن» / "replace X with Y".
+fn parse_replace(norm: &str) -> Option<ControlCommand> {
+    if let Some(rest) = norm.strip_prefix("replace ") {
+        let (from, to) = rest.split_once(" with ")?;
+        let (from, to) = (from.trim(), to.trim());
+        if !from.is_empty() && !to.is_empty() {
+            return Some(ControlCommand::ReplaceText {
+                from: from.to_string(),
+                to: to.to_string(),
+            });
+        }
+        return None;
+    }
+    let body = norm
+        .strip_suffix(" عوض کن")
+        .or_else(|| norm.strip_suffix(" جایگزین کن"))?;
+    let (from, to) = body.split_once(" با ")?;
+    let from = from
+        .strip_suffix(" رو")
+        .or_else(|| from.strip_suffix(" را"))
+        .unwrap_or(from)
+        .trim();
+    let to = to.trim();
+    if from.is_empty() || to.is_empty() || from.split_whitespace().count() > 6 {
+        return None;
+    }
+    Some(ControlCommand::ReplaceText {
+        from: from.to_string(),
+        to: to.to_string(),
+    })
+}
+
+/// «نه منظورم Y بود» / «منظورم Y بود» / "I meant Y".
+fn parse_correction(norm: &str) -> Option<ControlCommand> {
+    let rest = norm
+        .strip_prefix("نه منظورم ")
+        .or_else(|| norm.strip_prefix("منظورم "))
+        .or_else(|| norm.strip_prefix("i meant "))?;
+    let text = rest
+        .strip_suffix(" بود")
+        .or_else(|| rest.strip_suffix(" هست"))
+        .unwrap_or(rest)
+        .trim();
+    (!text.is_empty()).then(|| ControlCommand::Correction(text.to_string()))
+}
+
 /// Parses a final utterance. `Some` only when the whole utterance is a
 /// command; anything else returns `None` and is typed as dictation.
 pub fn parse_command(text: &str) -> Option<ControlCommand> {
@@ -606,6 +734,15 @@ pub fn parse_command(text: &str) -> Option<ControlCommand> {
         if phrases.contains(&norm.as_str()) {
             return Some(command.clone());
         }
+    }
+    if let Some(cmd) = parse_correction(&norm) {
+        return Some(cmd);
+    }
+    if let Some(cmd) = parse_replace(&norm) {
+        return Some(cmd);
+    }
+    if let Some(cmd) = parse_flexible(&norm) {
+        return Some(cmd);
     }
     // Tolerant scroll patterns: word order / extra filler («صفحه رو اسکرول
     // کن پایین», «یه کم اسکرول کن») still counts when اسکرول is present.
@@ -664,6 +801,30 @@ pub fn parse_command(text: &str) -> Option<ControlCommand> {
         && let Some(target) = resolve_app(app.trim())
     {
         return Some(ControlCommand::OpenApp(target));
+    }
+    if let Some(app) = norm
+        .strip_prefix("باز کن ")
+        .or_else(|| norm.strip_prefix("بازش کن "))
+    {
+        let app = app
+            .strip_suffix(" رو")
+            .or_else(|| app.strip_suffix(" را"))
+            .unwrap_or(app)
+            .trim();
+        if let Some(target) = resolve_app(app) {
+            return Some(ControlCommand::OpenApp(target));
+        }
+    }
+    // «بزن ارسال رو» free word order click.
+    if let Some(name) = norm.strip_prefix("بزن ").or_else(|| norm.strip_prefix("کلیک کن روی ")) {
+        let name = name
+            .strip_suffix(" رو")
+            .or_else(|| name.strip_suffix(" را"))
+            .unwrap_or(name)
+            .trim();
+        if !name.is_empty() && name.split_whitespace().count() <= 4 {
+            return Some(ControlCommand::ClickControl(name.to_string()));
+        }
     }
     parse_click(&norm)
 }
@@ -1022,6 +1183,28 @@ mod tests {
         );
         // A dictated sentence with «و» is not a chain.
         assert!(parse_commands("سلام و خداحافظ").is_empty());
+    }
+
+    #[test]
+    fn variant_phrasings_parse() {
+        assert_eq!(parse_command("لطفا کپی بگیر"), Some(ControlCommand::Copy));
+        assert_eq!(parse_command("پایین اسکرولش کن"), Some(ControlCommand::ScrollDown));
+        assert_eq!(parse_command("تب رو جدید باز کن"), Some(ControlCommand::NewTab));
+        assert_eq!(parse_command("صدا رو بیشتر کن"), Some(ControlCommand::VolumeUp));
+        assert_eq!(parse_command("پنجره رو ببند لطفا"), Some(ControlCommand::CloseWindow));
+        assert_eq!(parse_command("باز کن کروم رو"), Some(ControlCommand::OpenApp("chrome".into())));
+        assert_eq!(parse_command("بزن ارسال رو"), Some(ControlCommand::ClickControl("ارسال".into())));
+        assert_eq!(
+            parse_command("سلام رو با خداحافظ عوض کن"),
+            Some(ControlCommand::ReplaceText { from: "سلام".into(), to: "خداحافظ".into() })
+        );
+        assert_eq!(
+            parse_command("نه منظورم فردا بود"),
+            Some(ControlCommand::Correction("فردا".into()))
+        );
+        assert_eq!(parse_command("چی میتونم بگم"), Some(ControlCommand::ShowGuide));
+        // Long dictation containing command words stays text.
+        assert_eq!(parse_command("امروز کپی گرفتن از فایل ها رو یاد گرفتم و خیلی خوشحال شدم"), None);
     }
 
     #[test]

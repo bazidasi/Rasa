@@ -796,6 +796,13 @@ impl AppCoordinator {
         Some(out)
     }
 
+    fn show_guide_notice(&mut self) {
+        self.session_status = Some(OverlayPhase::Notice(
+            "بگو: کروم رو باز کن | اسکرول کن پایین | برگرد | تب جدید | ارسال رو بزن | شماره ۳ رو بزن | دوباره | جستجو کن … | رسا تمام"
+                .into(),
+        ));
+    }
+
     fn show_controls_notice(&mut self) {
         match list_controls() {
             Ok(labels) => {
@@ -1121,7 +1128,9 @@ impl AppCoordinator {
                                 {
                                     self.continuous_listening = false;
                                 }
-                                if commands == [ControlCommand::ShowControls] {
+                                if commands == [ControlCommand::ShowGuide] {
+                                    self.show_guide_notice();
+                                } else if commands == [ControlCommand::ShowControls] {
                                     self.show_controls_notice();
                                 } else {
                                     self.session_status =
@@ -1237,6 +1246,11 @@ impl AppCoordinator {
                     if *commands != [ControlCommand::ShowControls] {
                         self.last_commands = commands.clone();
                     }
+                }
+                if commands.as_deref() == Some(&[ControlCommand::ShowGuide]) {
+                    self.show_guide_notice();
+                    self.end_session();
+                    return;
                 }
                 if commands.as_deref() == Some(&[ControlCommand::ShowControls]) {
                     self.show_controls_notice();

@@ -192,6 +192,9 @@ pub fn execute_with_options(command: &ControlCommand, ui_automation: bool) -> Re
                 Err("UI Automation is off in Settings".into())
             }
         }
+        ControlCommand::ReplaceText { from, to } => imp::replace_text(from, to),
+        ControlCommand::Correction(text) => imp::correction(text),
+        ControlCommand::ShowGuide => Err("Handled by the coordinator".into()),
         ControlCommand::RepeatLast | ControlCommand::StopListening => {
             Err("Handled by the coordinator".into())
         }
@@ -385,6 +388,27 @@ mod imp {
 
     pub fn click_numbered(n: u32) -> Result<(), String> {
         crate::control::uia::click_numbered(n)
+    }
+
+    pub fn replace_text(from: &str, to: &str) -> Result<(), String> {
+        // Select all + copy, replace in the clipboard text, paste back.
+        send_chord(&[Key::Primary, Key::Char('a')])?;
+        send_chord(&[Key::Primary, Key::Char('c')])?;
+        thread::sleep(Duration::from_millis(150));
+        let text = crate::clipboard::paste::read_text_from_clipboard()?;
+        if !text.contains(from) {
+            return Err(format!("«{from}» پیدا نشد"));
+        }
+        crate::clipboard::paste::copy_text_to_clipboard(&text.replace(from, to))?;
+        send_chord(&[Key::Primary, Key::Char('v')])
+    }
+
+    pub fn correction(text: &str) -> Result<(), String> {
+        // Undo the last dictation paste, then paste the corrected text.
+        send_chord(&[Key::Primary, Key::Char('z')])?;
+        thread::sleep(Duration::from_millis(120));
+        crate::clipboard::paste::copy_text_to_clipboard(text)?;
+        send_chord(&[Key::Primary, Key::Char('v')])
     }
 
     pub fn delete_sentence() -> Result<(), String> {
@@ -664,6 +688,25 @@ mod imp {
         Err("Numbered controls need Windows for now".into())
     }
 
+    pub fn replace_text(from: &str, to: &str) -> Result<(), String> {
+        send_chord(&[Key::Primary, Key::Char('a')])?;
+        send_chord(&[Key::Primary, Key::Char('c')])?;
+        thread::sleep(Duration::from_millis(150));
+        let text = crate::clipboard::paste::read_text_from_clipboard()?;
+        if !text.contains(from) {
+            return Err(format!("«{from}» پیدا نشد"));
+        }
+        crate::clipboard::paste::copy_text_to_clipboard(&text.replace(from, to))?;
+        send_chord(&[Key::Primary, Key::Char('v')])
+    }
+
+    pub fn correction(text: &str) -> Result<(), String> {
+        send_chord(&[Key::Primary, Key::Char('z')])?;
+        thread::sleep(Duration::from_millis(120));
+        crate::clipboard::paste::copy_text_to_clipboard(text)?;
+        send_chord(&[Key::Primary, Key::Char('v')])
+    }
+
     pub fn delete_sentence() -> Result<(), String> {
         // Cmd+Shift+Left selects to line start, then Backspace.
         send_chord(&[Key::Primary, Key::Shift, Key::Left])?;
@@ -761,6 +804,12 @@ mod imp {
         Err("Voice control needs Windows or macOS".into())
     }
     pub fn click_numbered(_n: u32) -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn replace_text(_from: &str, _to: &str) -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn correction(_text: &str) -> Result<(), String> {
         Err("Voice control needs Windows or macOS".into())
     }
 }

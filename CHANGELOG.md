@@ -17,6 +17,11 @@
   «پوشه دانلود رو باز کن», numbered controls («کنترل ها رو نشون بده»,
   «شماره ۳ رو بزن»), and chained commands joined with «و»
   («کروم رو باز کن و اسکرول کن پایین»).
+- Command variants: synonyms, free word order and pronouns/filler
+  («لطفا کپی بگیر», «پایین اسکرولش کن», «باز کن کروم رو», «بزن ارسال رو»),
+  text replacement («سلام رو با خداحافظ عوض کن»), correction
+  («نه منظورم فردا بود» undoes the last paste and writes the fix), and
+  a spoken guide («چی میتونم بگم»).
 
 ## [0.3.7] - 2026-12-31
 

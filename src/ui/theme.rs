@@ -206,6 +206,10 @@ impl ThemePalette {
 
 /// Fluent 2 control corner radius, shared by Settings and Import.
 pub const CONTROL_RADIUS: f32 = 4.0;
+/// Fluent 2 / Windows 11 flyout corner radius.
+pub const FLYOUT_RADIUS: f32 = 8.0;
+/// Fluent 2 spacing unit; layouts use multiples of 4 DIP.
+pub const SPACING_UNIT: f32 = 4.0;
 
 /// Metrics for the compact Settings window (logical DIP / pt) on Fluent 2's 4px grid.
 pub struct SettingsLayoutMetrics;

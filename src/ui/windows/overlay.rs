@@ -13,7 +13,8 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
-    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
+    DWRITE_TEXT_ALIGNMENT_LEADING,
     DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -122,6 +123,8 @@ pub struct OverlayWindow {
     dc_target: ID2D1DCRenderTarget,
     text_format: IDWriteTextFormat,
     hint_format: IDWriteTextFormat,
+    subtitle_original_format: IDWriteTextFormat,
+    subtitle_translated_format: IDWriteTextFormat,
     model: OverlayModel,
     wave: OverlayWaveState,
     theme: ThemeMode,
@@ -211,11 +214,37 @@ impl OverlayWindow {
                     DWRITE_FONT_WEIGHT_SEMI_BOLD,
                     DWRITE_FONT_STYLE_NORMAL,
                     windows::Win32::Graphics::DirectWrite::DWRITE_FONT_STRETCH_NORMAL,
-                    12.5,
+                    12.0,
                     PCWSTR(locale.as_ptr()),
                 )
                 .map_err(|e| format!("CreateTextFormat hint failed: {e}"))?;
             let _ = hint_format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            let _ = hint_format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+
+            // Fluent 2 type ramp: Body 14/20 for the original line and
+            // Body Strong (semibold) for the Persian translation. Both are
+            // explicitly center-aligned, independent of script direction.
+            let subtitle_original_format = dwrite
+                .CreateTextFormat(
+                    PCWSTR(font_name.as_ptr()), None, DWRITE_FONT_WEIGHT_NORMAL,
+                    DWRITE_FONT_STYLE_NORMAL,
+                    windows::Win32::Graphics::DirectWrite::DWRITE_FONT_STRETCH_NORMAL,
+                    14.0, PCWSTR(locale.as_ptr()),
+                )
+                .map_err(|e| format!("CreateTextFormat subtitle failed: {e}"))?;
+            let subtitle_translated_format = dwrite
+                .CreateTextFormat(
+                    PCWSTR(font_name.as_ptr()), None, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                    DWRITE_FONT_STYLE_NORMAL,
+                    windows::Win32::Graphics::DirectWrite::DWRITE_FONT_STRETCH_NORMAL,
+                    14.0, PCWSTR(locale.as_ptr()),
+                )
+                .map_err(|e| format!("CreateTextFormat translation failed: {e}"))?;
+            for fmt in [&subtitle_original_format, &subtitle_translated_format] {
+                let _ = fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+                let _ = fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                let _ = fmt.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            }
 
             Ok(Self {
                 hwnd,
@@ -223,6 +252,8 @@ impl OverlayWindow {
                 dc_target,
                 text_format,
                 hint_format,
+                subtitle_original_format,
+                subtitle_translated_format,
                 model: OverlayModel::default(),
                 wave: OverlayWaveState::default(),
                 theme: super::canvas::detect_windows_theme(),
@@ -486,7 +517,7 @@ impl OverlayWindow {
                 ) {
                     let ox = SHADOW_PAD;
                     let oy = SHADOW_PAD;
-                    let radius = 12.0_f32.min(dip_h * 0.45);
+                    let radius = if subtitle { crate::ui::theme::FLYOUT_RADIUS } else { dip_h / 2.0 };
                     // Soft Win11 flyout shadow: stacked translucent
                     // rounded rects feathering out into the pad margin.
                     let shadow_alpha = if dark { 0.030 } else { 0.022 };
@@ -552,10 +583,11 @@ impl OverlayWindow {
                         .DrawRoundedRectangle(&pill, &border_brush, 1.0, None);
 
                     // Плавная волна микрофона слева (7 вертикальных столбиков)
-                    let wave_x0 = ox + 18.0_f32;
+                    let wave_x0 = ox + 16.0_f32;
                     let wave_cy = oy + dip_h / 2.0;
                     let max_bar_h = dip_h - 24.0;
                     for (idx, &lvl) in self.wave.bars.iter().enumerate() {
+                        if subtitle { break; }
                         let bh = (5.0 + max_bar_h * lvl).clamp(5.0, max_bar_h);
                         let bx = wave_x0 + (idx as f32) * 6.5;
                         let bar = D2D1_ROUNDED_RECT {
@@ -572,7 +604,7 @@ impl OverlayWindow {
                     }
 
                     // Pulsing red dot while listening (brief §4: 2 Hz).
-                    if self.model.phase == OverlayPhase::Listening {
+                    if !subtitle && self.model.phase == OverlayPhase::Listening {
                         let pulse = self.model.pulse();
                         if let Ok(dot_brush) = self.dc_target.CreateSolidColorBrush(
                             &D2D1_COLOR_F {
@@ -608,63 +640,52 @@ impl OverlayWindow {
                         bottom: oy + dip_h - 8.0,
                     };
 
+                    if subtitle {
+                        // Fluent 2 flyout content padding: 24 DIP sides,
+                        // 12 DIP vertical rhythm. The full content width is
+                        // used so English and Persian share one center axis.
+                        let original_rect = D2D_RECT_F {
+                            left: ox + 24.0, top: oy + 12.0,
+                            right: ox + dip_w - 24.0, bottom: oy + dip_h / 2.0,
+                        };
+                        let translated_rect = D2D_RECT_F {
+                            left: ox + 24.0, top: oy + dip_h / 2.0,
+                            right: ox + dip_w - 24.0, bottom: oy + dip_h - 12.0,
+                        };
+                        let original: Vec<u16> = tail_chars(&self.model.subtitle_original, 110).encode_utf16().collect();
+                        self.dc_target.DrawText(&original, &self.subtitle_original_format, &original_rect, &hint_brush,
+                            windows::Win32::Graphics::Direct2D::D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                            windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL);
+                        if !self.model.subtitle_translated.is_empty() {
+                            let translated: Vec<u16> = tail_chars(&self.model.subtitle_translated, 110).encode_utf16().collect();
+                            self.dc_target.DrawText(&translated, &self.subtitle_translated_format, &translated_rect, &text_brush,
+                                windows::Win32::Graphics::Direct2D::D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                                windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL);
+                        }
+                    } else {
                     let listening_status = format!(
                         "Listening... {}  {}",
                         self.model.lang_tag,
                         self.model.elapsed_label()
                     );
                     let eco_suffix = if self.model.eco { "  Eco" } else { "" };
-                    let display = if subtitle {
-                        let orig = tail_chars(&self.model.subtitle_original, 110);
-                        if self.model.subtitle_translated.is_empty() {
-                            orig
-                        } else {
-                            format!(
-                                "{}\n{}",
-                                orig,
-                                tail_chars(&self.model.subtitle_translated, 110)
-                            )
-                        }
-                    } else { match &self.model.phase {
-                        OverlayPhase::Error(msg) | OverlayPhase::Notice(msg) => {
-                            tail_chars(msg, 120)
-                        }
+                    let display = match &self.model.phase {
+                        OverlayPhase::Error(msg) | OverlayPhase::Notice(msg) => tail_chars(msg, 120),
                         OverlayPhase::Starting => "Opening microphone...".to_string(),
-                        OverlayPhase::Finalizing
-                            if !self.model.show_live_text
-                                || self.model.live_text.trim().is_empty() =>
-                        {
-                            format!("Writing...{eco_suffix}")
-                        }
-                        OverlayPhase::Listening if !self.model.show_live_text => {
-                            format!("{listening_status}{eco_suffix}")
-                        }
-                        _ if self.model.live_text.trim().is_empty() => {
-                            "Listening... (Esc to cancel)".to_string()
-                        }
-                        OverlayPhase::Listening => {
-                            let live = tail_chars(&self.model.live_text, 90);
-                            format!("{live}\n{listening_status}{eco_suffix}")
-                        }
+                        OverlayPhase::Finalizing if !self.model.show_live_text || self.model.live_text.trim().is_empty() => format!("Writing...{eco_suffix}"),
+                        OverlayPhase::Listening if !self.model.show_live_text => format!("{listening_status}{eco_suffix}"),
+                        _ if self.model.live_text.trim().is_empty() => "Listening... (Esc to cancel)".to_string(),
+                        OverlayPhase::Listening => format!("{}\n{listening_status}{eco_suffix}", tail_chars(&self.model.live_text, 90)),
                         _ => tail_chars(&self.model.live_text, 125),
-                    } };
-
-                    let is_hint = !subtitle && self.model.live_text.trim().is_empty() && !status_message;
-                    let fmt = if is_hint {
-                        &self.hint_format
-                    } else {
-                        &self.text_format
                     };
+                    let is_hint = self.model.live_text.trim().is_empty() && !status_message;
+                    let fmt = if is_hint { &self.hint_format } else { &self.text_format };
                     let brush = if is_hint { &hint_brush } else { &text_brush };
                     let wtext: Vec<u16> = display.encode_utf16().collect();
-                    self.dc_target.DrawText(
-                        &wtext,
-                        fmt,
-                        &text_rect,
-                        brush,
+                    self.dc_target.DrawText(&wtext, fmt, &text_rect, brush,
                         windows::Win32::Graphics::Direct2D::D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                        windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL,
-                    );
+                        windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL);
+                    }
                 }
 
                 let _ = self.dc_target.EndDraw(None, None);

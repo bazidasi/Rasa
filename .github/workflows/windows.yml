@@ -5,6 +5,10 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+# Cancel superseded branch builds; never cancel a tag (release) build.
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 jobs:
   build:
     runs-on: windows-latest
@@ -13,7 +17,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable
-          components: clippy
+      # Cache ~/.cargo + target. shared-key lets branch and tag runs reuse
+      # the same cache instead of recompiling every dependency from scratch.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rasa-windows
+          cache-on-failure: true
       # Models are committed under assets/models (see scripts/fetch-models.ps1
       # for refreshing them from upstream tinyasr); just verify presence here
       # so a bad checkout fails fast instead of mid-build in build.rs.
@@ -24,10 +33,8 @@ jobs:
             if (-not (Test-Path $f)) { throw "missing $f — run scripts/fetch-models.ps1" }
           }
           Get-Item assets/models/*.gz | ForEach-Object { Write-Host "$($_.Name) $($_.Length) bytes" }
-      - name: Check
-        run: cargo check --locked
-      - name: Clippy
-        run: cargo clippy --no-deps --locked -- -D warnings
+      # No cargo check/clippy here: ci.yml already runs both (all-targets)
+      # on every master push. This workflow only builds the release binary.
       - name: Build (static CRT)
         run: cargo build --release --locked
         env:
@@ -49,17 +56,13 @@ jobs:
         with:
           name: rasa-windows-x64
           path: target/release/rasa.exe
-
-  installer:
-    name: Build Inno Setup installer
-    needs: build
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: rasa-windows-x64
-          path: dist
+      # Installer runs in the same job: no second runner boot, checkout,
+      # or artifact download just to wrap the exe we just built.
+      - name: Stage exe for installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/rasa.exe dist/
       - name: Install Inno Setup
         shell: pwsh
         run: |
@@ -106,9 +109,11 @@ jobs:
           path: installer/Output/*.exe
 
   release:
-    needs: [build, installer]
+    needs: [build]
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: windows-latest
+    # Ubuntu runners start faster than Windows and this job only hashes
+    # files and uploads the release.
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
@@ -122,16 +127,11 @@ jobs:
           name: rasa-setup
           path: release-assets
       - name: Prepare checksums and license
-        shell: pwsh
         run: |
-          Copy-Item LICENSE, NOTICE -Destination release-assets/
-          Push-Location release-assets
-          (Get-FileHash rasa.exe -Algorithm SHA256).Hash + "  rasa.exe" | Out-File SHA256SUMS.txt -Encoding ascii
-          Get-ChildItem rasa-setup-*.exe | ForEach-Object {
-            (Get-FileHash $_.Name -Algorithm SHA256).Hash + "  $($_.Name)" | Out-File SHA256SUMS.txt -Encoding ascii -Append
-          }
-          Get-Content SHA256SUMS.txt
-          Pop-Location
+          cp LICENSE NOTICE release-assets/
+          cd release-assets
+          sha256sum rasa.exe rasa-setup-*.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -139,7 +139,7 @@ jobs:
           body: |
             rasa ${{ github.ref_name }} — offline Persian dictation (tinyasr en-fa).
             Portable: rasa.exe (no install, no DLL, no network).
-            Setup: rasa-setup-0.3.1.exe (per-user, no admin).
+            Setup: rasa-setup-*.exe (per-user, no admin).
             Hold Right-Ctrl to talk, release to commit. Double-tap Left-Ctrl = hands-free. Ctrl+Win fallback.
             GPL-3.0-or-later. Source + Cargo.lock in repo. Models: en-fa 60M int4 (YODAS v3 CC-BY-3.0), Silero VAD MIT.
             SmartScreen: unsigned build → More info → Run anyway.

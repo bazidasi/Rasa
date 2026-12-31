@@ -1,5 +1,15 @@
 # История изменений (Changelog)
 
+## [0.3.0] - 2026-12-31
+
+### Added
+- Skydive-like offline voice control: whole-utterance Persian/English
+  commands act instead of being typed — open apps («کروم رو باز کن»,
+  "open telegram"), scroll/page, copy/paste/cut/select-all/undo/redo/
+  save/find, delete word/sentence, Enter/Esc/Tab, close/minimize/maximize/
+  switch window, show desktop, volume. Commands inside a dictated
+  sentence stay text; `voice_control_enabled` config toggles it.
+
 ## [0.2.0] - 2026-12-31
 
 ### Added

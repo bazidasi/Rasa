@@ -1,0 +1,462 @@
+//! Executes a parsed [`ControlCommand`] with plain OS input events.
+//! Windows: `SendInput` + `ShellExecuteW`. macOS: `CGEvent` + `open -a`.
+//! Other platforms return an error (the app itself is Windows/macOS only).
+
+use super::parse::ControlCommand;
+
+/// A key in a chord, platform-mapped by each backend.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // Down/Up/Left: macOS scroll
+enum Key {
+    Primary, // Ctrl on Windows, Cmd on macOS
+    Alt,     // Alt / Option
+    Shift,
+    Meta, // Win key / (macOS: Cmd, already Primary)
+    Char(char),
+    Enter,
+    Escape,
+    Tab,
+    Backspace,
+    PageDown,
+    PageUp,
+    F4,
+    VolumeUp,
+    VolumeDown,
+    Mute,
+    Down,
+    Up,
+    Left,
+}
+
+/// The chord for commands that are pure keyboard shortcuts. `None` for
+/// commands needing the mouse wheel, window APIs, or app launching.
+fn chord(command: &ControlCommand) -> Option<&'static [Key]> {
+    use Key::*;
+    Some(match command {
+        ControlCommand::Copy => &[Primary, Char('c')],
+        ControlCommand::Paste => &[Primary, Char('v')],
+        ControlCommand::Cut => &[Primary, Char('x')],
+        ControlCommand::SelectAll => &[Primary, Char('a')],
+        ControlCommand::Undo => &[Primary, Char('z')],
+        ControlCommand::Redo => &[Primary, Shift, Char('z')],
+        ControlCommand::Save => &[Primary, Char('s')],
+        ControlCommand::Find => &[Primary, Char('f')],
+        ControlCommand::DeleteWord => &[Primary, Backspace],
+        // Approximate sentence delete: select to line start, then delete.
+        // Exact sentence boundaries need app cooperation we don't have.
+        ControlCommand::Enter => &[Enter],
+        ControlCommand::Escape => &[Escape],
+        ControlCommand::Tab => &[Tab],
+        ControlCommand::PageDown => &[PageDown],
+        ControlCommand::PageUp => &[PageUp],
+        ControlCommand::CloseWindow => &[Alt, F4],
+        ControlCommand::NextWindow => &[Alt, Tab],
+        ControlCommand::ShowDesktop => &[Meta, Char('d')],
+        ControlCommand::VolumeUp => &[VolumeUp],
+        ControlCommand::VolumeDown => &[VolumeDown],
+        ControlCommand::Mute => &[Mute],
+        _ => return None,
+    })
+}
+
+/// Canonical app name -> (Windows launch target, macOS app name).
+fn app_target(canonical: &str) -> (String, String) {
+    let (win, mac) = match canonical {
+        "browser" => ("https://", "Safari"),
+        "chrome" => ("chrome", "Google Chrome"),
+        "firefox" => ("firefox", "Firefox"),
+        "edge" => ("msedge", "Microsoft Edge"),
+        "calculator" => ("calc", "Calculator"),
+        "notepad" => ("notepad", "TextEdit"),
+        "explorer" => ("explorer", "Finder"),
+        "settings" => ("ms-settings:", "System Settings"),
+        "telegram" => ("telegram", "Telegram"),
+        "whatsapp" => ("whatsapp", "WhatsApp"),
+        "vscode" => ("code", "Visual Studio Code"),
+        "word" => ("winword", "Microsoft Word"),
+        "excel" => ("excel", "Microsoft Excel"),
+        "powerpoint" => ("powerpnt", "Microsoft PowerPoint"),
+        "paint" => ("mspaint", "Preview"),
+        "terminal" => ("wt", "Terminal"),
+        "spotify" => ("spotify", "Spotify"),
+        "mediaplayer" => ("wmplayer", "Music"),
+        "taskmanager" => ("taskmgr", "Activity Monitor"),
+        other => (other, other),
+    };
+    (win.to_string(), mac.to_string())
+}
+
+pub fn execute(command: &ControlCommand) -> Result<(), String> {
+    match command {
+        ControlCommand::OpenApp(app) => imp::open_app(app),
+        ControlCommand::ScrollDown => imp::scroll(-3),
+        ControlCommand::ScrollUp => imp::scroll(3),
+        ControlCommand::MinimizeWindow => imp::minimize(),
+        ControlCommand::MaximizeWindow => imp::maximize(),
+        ControlCommand::DeleteSentence => imp::delete_sentence(),
+        other => match chord(other) {
+            Some(keys) => imp::send_chord(keys),
+            None => Err("Unsupported voice command".into()),
+        },
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod imp {
+    use std::mem::size_of;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
+        MAPVK_VK_TO_VSC, MOUSEEVENTF_WHEEL, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
+        VK_A, VK_BACK, VK_C, VK_CONTROL, VK_D, VK_DOWN, VK_ESCAPE, VK_F, VK_F4, VK_LEFT, VK_LWIN,
+        VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RWIN, VK_S, VK_SHIFT, VK_TAB, VK_UP, VK_V,
+        VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP, VK_X, VK_Z,
+    };
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, SW_MAXIMIZE, SW_MINIMIZE, SW_SHOWNORMAL, ShowWindow,
+    };
+    use windows::core::{HSTRING, PCWSTR};
+
+    use super::{Key, app_target};
+
+    fn vk(key: Key) -> VIRTUAL_KEY {
+        match key {
+            Key::Primary => VK_CONTROL,
+            Key::Alt => VK_MENU,
+            Key::Shift => VK_SHIFT,
+            Key::Meta => VK_LWIN,
+            Key::Enter => VK_RETURN,
+            Key::Escape => VK_ESCAPE,
+            Key::Tab => VK_TAB,
+            Key::Backspace => VK_BACK,
+            Key::PageDown => VK_NEXT,
+            Key::PageUp => VK_PRIOR,
+            Key::F4 => VK_F4,
+            Key::VolumeUp => VK_VOLUME_UP,
+            Key::VolumeDown => VK_VOLUME_DOWN,
+            Key::Mute => VK_VOLUME_MUTE,
+            Key::Down => VK_DOWN,
+            Key::Up => VK_UP,
+            Key::Left => VK_LEFT,
+            Key::Char(c) => match c {
+                'a' => VK_A,
+                'c' => VK_C,
+                'd' => VK_D,
+                'f' => VK_F,
+                's' => VK_S,
+                'v' => VK_V,
+                'x' => VK_X,
+                'z' => VK_Z,
+                _ => VK_DOWN,
+            },
+        }
+    }
+
+    fn key_input(key: VIRTUAL_KEY, up: bool) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: key,
+                    wScan: unsafe { MapVirtualKeyW(u32::from(key.0), MAPVK_VK_TO_VSC) } as u16,
+                    dwFlags: if up {
+                        KEYEVENTF_KEYUP
+                    } else {
+                        Default::default()
+                    },
+                    ..Default::default()
+                },
+            },
+        }
+    }
+
+    fn send(inputs: &[INPUT]) -> Result<(), String> {
+        let sent = unsafe { SendInput(inputs, size_of::<INPUT>() as i32) } as usize;
+        if sent == inputs.len() {
+            Ok(())
+        } else {
+            Err("Windows rejected the voice command".into())
+        }
+    }
+
+    fn wait_for_modifiers() {
+        // The dictation hotkey (e.g. Right Ctrl) may still be held; a chord
+        // sent on top of it would gain a stray modifier.
+        let deadline = Instant::now() + Duration::from_millis(750);
+        while [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN]
+            .iter()
+            .any(|k| unsafe { GetAsyncKeyState(i32::from(k.0)) } < 0)
+            && Instant::now() < deadline
+        {
+            thread::sleep(Duration::from_millis(8));
+        }
+    }
+
+    pub fn send_chord(keys: &[Key]) -> Result<(), String> {
+        wait_for_modifiers();
+        let mut inputs: Vec<INPUT> = keys.iter().map(|k| key_input(vk(*k), false)).collect();
+        inputs.extend(keys.iter().rev().map(|k| key_input(vk(*k), true)));
+        send(&inputs)
+    }
+
+    pub fn scroll(notches: i32) -> Result<(), String> {
+        wait_for_modifiers();
+        let input = INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    mouseData: (notches * 120) as u32,
+                    dwFlags: MOUSEEVENTF_WHEEL,
+                    ..Default::default()
+                },
+            },
+        };
+        send(&[input])
+    }
+
+    pub fn delete_sentence() -> Result<(), String> {
+        // Shift+Home selects back to the line start in most editors.
+        wait_for_modifiers();
+        let home = VIRTUAL_KEY(0x24); // VK_HOME
+        send(&[
+            key_input(VK_SHIFT, false),
+            key_input(home, false),
+            key_input(home, true),
+            key_input(VK_SHIFT, true),
+            key_input(VK_BACK, false),
+            key_input(VK_BACK, true),
+        ])
+    }
+
+    fn foreground() -> Result<HWND, String> {
+        let hwnd = unsafe { GetForegroundWindow() };
+        if hwnd.is_invalid() {
+            Err("No active window".into())
+        } else {
+            Ok(hwnd)
+        }
+    }
+
+    pub fn minimize() -> Result<(), String> {
+        let _ = unsafe { ShowWindow(foreground()?, SW_MINIMIZE) };
+        Ok(())
+    }
+
+    pub fn maximize() -> Result<(), String> {
+        let hwnd = foreground()?;
+        let _ = unsafe { ShowWindow(hwnd, SW_MAXIMIZE) };
+        let _ = SW_SHOWNORMAL;
+        Ok(())
+    }
+
+    pub fn open_app(canonical: &str) -> Result<(), String> {
+        let (target, _) = app_target(canonical);
+        let file = HSTRING::from(target.as_str());
+        let result = unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR::null(),
+                PCWSTR(file.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if result.0 as isize > 32 {
+            Ok(())
+        } else {
+            Err(format!("Could not open {canonical}"))
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod imp {
+    use std::process::Command;
+    use std::thread;
+    use std::time::Duration;
+
+    use objc2_core_graphics::{
+        CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID,
+        CGEventTapLocation,
+    };
+
+    use super::{Key, app_target};
+    use crate::hotkey::macos_tap::{DICTOR_INJECTED_TAG, is_accessibility_trusted};
+
+    const KVK_COMMAND: u16 = 0x37;
+    const KVK_OPTION: u16 = 0x3A;
+    const KVK_SHIFT: u16 = 0x38;
+
+    fn keycode(key: Key) -> u16 {
+        match key {
+            Key::Primary | Key::Meta => KVK_COMMAND,
+            Key::Alt => KVK_OPTION,
+            Key::Shift => KVK_SHIFT,
+            Key::Enter => 0x24,
+            Key::Escape => 0x35,
+            Key::Tab => 0x30,
+            Key::Backspace => 0x33,
+            Key::PageDown => 0x79,
+            Key::PageUp => 0x74,
+            Key::F4 => 0x76,
+            // Volume keys are not plain keycodes; F-key fallbacks are wrong,
+            // so map to the media-key codes used by CGEvent on macOS.
+            Key::VolumeUp => 0x48,
+            Key::VolumeDown => 0x49,
+            Key::Mute => 0x4A,
+            Key::Down => 0x7D,
+            Key::Up => 0x7E,
+            Key::Left => 0x7B,
+            Key::Char(c) => match c {
+                'a' => 0x00,
+                'c' => 0x08,
+                'd' => 0x02,
+                'f' => 0x03,
+                's' => 0x01,
+                'v' => 0x09,
+                'x' => 0x07,
+                'z' => 0x06,
+                'm' => 0x2E,
+                _ => 0x7D,
+            },
+        }
+    }
+
+    fn flags_for(keys: &[Key]) -> CGEventFlags {
+        let mut flags = CGEventFlags::empty();
+        for key in keys {
+            match key {
+                Key::Primary | Key::Meta => flags |= CGEventFlags::MaskCommand,
+                Key::Alt => flags |= CGEventFlags::MaskAlternate,
+                Key::Shift => flags |= CGEventFlags::MaskShift,
+                _ => {}
+            }
+        }
+        flags
+    }
+
+    pub fn send_chord(keys: &[Key]) -> Result<(), String> {
+        if !is_accessibility_trusted() {
+            return Err("No Accessibility permission".into());
+        }
+        let source = CGEventSource::new(CGEventSourceStateID::Private)
+            .or_else(|| CGEventSource::new(CGEventSourceStateID::HIDSystemState));
+        let flags = flags_for(keys);
+        let mut events = Vec::new();
+        for key in keys {
+            events.push((keycode(*key), true));
+        }
+        for key in keys.iter().rev() {
+            events.push((keycode(*key), false));
+        }
+        for (code, down) in events {
+            let event = CGEvent::new_keyboard_event(source.as_deref(), code, down)
+                .ok_or("Could not create keyboard event")?;
+            CGEvent::set_flags(
+                Some(&event),
+                if down { flags } else { CGEventFlags::empty() },
+            );
+            CGEvent::set_integer_value_field(
+                Some(&event),
+                CGEventField::EventSourceUserData,
+                DICTOR_INJECTED_TAG,
+            );
+            CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
+            thread::sleep(Duration::from_millis(4));
+        }
+        Ok(())
+    }
+
+    pub fn scroll(notches: i32) -> Result<(), String> {
+        // Arrow keys: works in browsers/editors without scroll-wheel APIs.
+        let key = if notches < 0 { Key::Down } else { Key::Up };
+        for _ in 0..notches.unsigned_abs() * 3 {
+            send_chord(&[key])?;
+        }
+        Ok(())
+    }
+
+    pub fn delete_sentence() -> Result<(), String> {
+        // Cmd+Shift+Left selects to line start, then Backspace.
+        send_chord(&[Key::Primary, Key::Shift, Key::Left])?;
+        send_chord(&[Key::Backspace])
+    }
+
+    pub fn minimize() -> Result<(), String> {
+        send_chord(&[Key::Primary, Key::Char('m')])
+    }
+
+    pub fn maximize() -> Result<(), String> {
+        // Full-screen toggle: Ctrl+Cmd+F.
+        if !is_accessibility_trusted() {
+            return Err("No Accessibility permission".into());
+        }
+        let source = CGEventSource::new(CGEventSourceStateID::Private)
+            .or_else(|| CGEventSource::new(CGEventSourceStateID::HIDSystemState));
+        for (code, down) in [
+            (0x3B, true),
+            (KVK_COMMAND, true),
+            (0x03, true),
+            (0x03, false),
+            (KVK_COMMAND, false),
+            (0x3B, false),
+        ] {
+            let event = CGEvent::new_keyboard_event(source.as_deref(), code, down)
+                .ok_or("Could not create keyboard event")?;
+            CGEvent::set_flags(
+                Some(&event),
+                CGEventFlags::MaskCommand | CGEventFlags::MaskControl,
+            );
+            CGEvent::set_integer_value_field(
+                Some(&event),
+                CGEventField::EventSourceUserData,
+                DICTOR_INJECTED_TAG,
+            );
+            CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
+            thread::sleep(Duration::from_millis(4));
+        }
+        Ok(())
+    }
+
+    pub fn open_app(canonical: &str) -> Result<(), String> {
+        let (_, mac_name) = app_target(canonical);
+        let status = Command::new("open")
+            .args(["-a", &mac_name])
+            .status()
+            .map_err(|e| e.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("Could not open {canonical}"))
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+mod imp {
+    use super::Key;
+
+    pub fn send_chord(_keys: &[Key]) -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn scroll(_notches: i32) -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn delete_sentence() -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn minimize() -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn maximize() -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn open_app(_canonical: &str) -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+}

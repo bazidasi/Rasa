@@ -3,6 +3,7 @@ pub mod asr;
 pub mod audio;
 pub mod cli;
 pub mod clipboard;
+pub mod control;
 pub mod hotkey;
 pub mod storage;
 pub mod ui;

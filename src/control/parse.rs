@@ -1,0 +1,345 @@
+//! Pure parser: final dictation text -> optional control command.
+//! No OS calls here, so every phrase is unit-testable on any platform.
+
+/// One executable voice-control action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ControlCommand {
+    /// Launch an app by spoken name (resolved to a known executable when
+    /// possible, otherwise passed through if it looks like a program name).
+    OpenApp(String),
+    ScrollDown,
+    ScrollUp,
+    PageDown,
+    PageUp,
+    Copy,
+    Paste,
+    Cut,
+    SelectAll,
+    Undo,
+    Redo,
+    Save,
+    Find,
+    DeleteWord,
+    DeleteSentence,
+    Enter,
+    Escape,
+    Tab,
+    CloseWindow,
+    MinimizeWindow,
+    MaximizeWindow,
+    NextWindow,
+    ShowDesktop,
+    VolumeUp,
+    VolumeDown,
+    Mute,
+}
+
+impl ControlCommand {
+    /// Short human label for the overlay / history.
+    pub fn label(&self) -> String {
+        match self {
+            ControlCommand::OpenApp(app) => format!("▶ {app}"),
+            ControlCommand::ScrollDown => "⬇ اسکرول".into(),
+            ControlCommand::ScrollUp => "⬆ اسکرول".into(),
+            ControlCommand::PageDown => "⬇ صفحه".into(),
+            ControlCommand::PageUp => "⬆ صفحه".into(),
+            ControlCommand::Copy => "⧉ کپی".into(),
+            ControlCommand::Paste => "⧉ پیست".into(),
+            ControlCommand::Cut => "✂ کات".into(),
+            ControlCommand::SelectAll => "☰ انتخاب همه".into(),
+            ControlCommand::Undo => "↩ برگردون".into(),
+            ControlCommand::Redo => "↪ دوباره".into(),
+            ControlCommand::Save => "💾 ذخیره".into(),
+            ControlCommand::Find => "🔍 جستجو".into(),
+            ControlCommand::DeleteWord => "⌫ حذف کلمه".into(),
+            ControlCommand::DeleteSentence => "⌫ حذف جمله".into(),
+            ControlCommand::Enter => "⏎ اینتر".into(),
+            ControlCommand::Escape => "⎋ اسکیپ".into(),
+            ControlCommand::Tab => "⇥ تب".into(),
+            ControlCommand::CloseWindow => "✕ بستن پنجره".into(),
+            ControlCommand::MinimizeWindow => "— کوچیک کردن پنجره".into(),
+            ControlCommand::MaximizeWindow => "▢ بزرگ کردن پنجره".into(),
+            ControlCommand::NextWindow => "⇄ پنجره بعدی".into(),
+            ControlCommand::ShowDesktop => "🖥 دسکتاپ".into(),
+            ControlCommand::VolumeUp => "🔊 صدا بیشتر".into(),
+            ControlCommand::VolumeDown => "🔉 صدا کمتر".into(),
+            ControlCommand::Mute => "🔇 بی‌صدا".into(),
+        }
+    }
+}
+
+/// Normalizes recognizer output for command matching: Arabic-script variants
+/// fold to Persian, ZWNJ becomes a space, punctuation is dropped, Latin is
+/// lower-cased.
+fn normalize(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            'ي' => out.push('ی'),
+            'ك' => out.push('ک'),
+            'ة' => out.push('ه'),
+            '\u{200c}' | '\u{200d}' => out.push(' '),
+            '.' | ',' | '،' | '؛' | ';' | ':' | '?' | '؟' | '!' | '…' | '"' | '«' | '»' | '('
+            | ')' => {}
+            _ => out.extend(c.to_lowercase()),
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Spoken app names (Persian + English) -> canonical launch target.
+/// The executor maps the canonical name per-OS (exe name / macOS app name).
+const KNOWN_APPS: &[(&[&str], &str)] = &[
+    (&["مرورگر", "browser"], "browser"),
+    (&["کروم", "chrome", "گوگل کروم"], "chrome"),
+    (&["فایرفاکس", "firefox"], "firefox"),
+    (&["اج", "edge", "مایکروسافت اج"], "edge"),
+    (&["ماشین حساب", "calculator"], "calculator"),
+    (&["نوت پد", "notepad", "دفترچه"], "notepad"),
+    (
+        &["فایل اکسپلورر", "explorer", "اکسپلورر", "فایل ها"],
+        "explorer",
+    ),
+    (&["تنظیمات", "settings"], "settings"),
+    (&["تلگرام", "telegram"], "telegram"),
+    (&["واتساپ", "whatsapp"], "whatsapp"),
+    (
+        &["وی اس کد", "vs code", "vscode", "ویژوال استودیو کد"],
+        "vscode",
+    ),
+    (&["ورد", "word"], "word"),
+    (&["اکسل", "excel"], "excel"),
+    (&["پاورپوینت", "powerpoint"], "powerpoint"),
+    (&["پینت", "paint"], "paint"),
+    (
+        &["ترمینال", "terminal", "cmd", "پاورشل", "powershell"],
+        "terminal",
+    ),
+    (&["اسپاتیفای", "spotify"], "spotify"),
+    (&["پخش کننده", "media player"], "mediaplayer"),
+    (&["تسک منیجر", "task manager"], "taskmanager"),
+];
+
+fn resolve_app(spoken: &str) -> Option<String> {
+    for (names, canonical) in KNOWN_APPS {
+        if names.contains(&spoken) {
+            return Some((*canonical).to_string());
+        }
+    }
+    // Unknown app: only pass through a plain program name (no paths, no
+    // shell metacharacters) so a misheard sentence can never run a command.
+    let plain = !spoken.is_empty()
+        && spoken.len() <= 40
+        && spoken
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'));
+    plain.then(|| spoken.replace(' ', ""))
+}
+
+/// Exact whole-utterance phrases. Order does not matter (exact match), but
+/// longer variants are listed beside their short forms for readability.
+const PHRASES: &[(&[&str], ControlCommand)] = &[
+    (
+        &["اسکرول کن", "پایین برو", "scroll down", "scroll"],
+        ControlCommand::ScrollDown,
+    ),
+    (
+        &["بالا برو", "اسکرول بالا", "scroll up"],
+        ControlCommand::ScrollUp,
+    ),
+    (&["صفحه پایین", "page down"], ControlCommand::PageDown),
+    (&["صفحه بالا", "page up"], ControlCommand::PageUp),
+    (&["کپی کن", "کپی", "copy"], ControlCommand::Copy),
+    (&["پیست کن", "بچسبون", "paste"], ControlCommand::Paste),
+    (&["کات کن", "برش بزن", "cut"], ControlCommand::Cut),
+    (
+        &[
+            "همه رو انتخاب کن",
+            "همه را انتخاب کن",
+            "انتخاب همه",
+            "select all",
+        ],
+        ControlCommand::SelectAll,
+    ),
+    (&["برگردون", "واگرد", "undo"], ControlCommand::Undo),
+    (&["دوباره انجام بده", "redo"], ControlCommand::Redo),
+    (&["ذخیره کن", "save"], ControlCommand::Save),
+    (
+        &["جستجو کن", "پیدا کن", "find", "search"],
+        ControlCommand::Find,
+    ),
+    (
+        &["کلمه قبلی رو حذف کن", "کلمه رو حذف کن", "delete word"],
+        ControlCommand::DeleteWord,
+    ),
+    (
+        &[
+            "جمله رو حذف کن",
+            "جمله را حذف کن",
+            "delete sentence",
+            "delete the sentence",
+        ],
+        ControlCommand::DeleteSentence,
+    ),
+    (
+        &["اینتر بزن", "اینتر", "enter", "press enter"],
+        ControlCommand::Enter,
+    ),
+    (&["اسکیپ", "escape", "press escape"], ControlCommand::Escape),
+    (&["تب بزن", "tab", "press tab"], ControlCommand::Tab),
+    (
+        &[
+            "پنجره رو ببند",
+            "پنجره را ببند",
+            "ببندش",
+            "close window",
+            "close",
+        ],
+        ControlCommand::CloseWindow,
+    ),
+    (
+        &[
+            "پنجره رو کوچیک کن",
+            "پنجره رو کوچک کن",
+            "minimize",
+            "minimize window",
+        ],
+        ControlCommand::MinimizeWindow,
+    ),
+    (
+        &[
+            "پنجره رو بزرگ کن",
+            "maximize",
+            "maximize window",
+            "تمام صفحه",
+        ],
+        ControlCommand::MaximizeWindow,
+    ),
+    (
+        &["پنجره بعدی", "برنامه بعدی", "next window", "switch window"],
+        ControlCommand::NextWindow,
+    ),
+    (
+        &["دسکتاپ رو نشون بده", "دسکتاپ", "show desktop"],
+        ControlCommand::ShowDesktop,
+    ),
+    (
+        &["صدا رو زیاد کن", "صدا بیشتر", "volume up"],
+        ControlCommand::VolumeUp,
+    ),
+    (
+        &["صدا رو کم کن", "صدا کمتر", "volume down"],
+        ControlCommand::VolumeDown,
+    ),
+    (
+        &["بی صدا کن", "صدا رو قطع کن", "mute"],
+        ControlCommand::Mute,
+    ),
+];
+
+/// Parses a final utterance. `Some` only when the whole utterance is a
+/// command; anything else returns `None` and is typed as dictation.
+pub fn parse_command(text: &str) -> Option<ControlCommand> {
+    let norm = normalize(text);
+    if norm.is_empty() {
+        return None;
+    }
+    for (phrases, command) in PHRASES {
+        if phrases.contains(&norm.as_str()) {
+            return Some(command.clone());
+        }
+    }
+    // «[برنامه] X رو باز کن» / «X را باز کن» / "open X"
+    if let Some(app) = norm
+        .strip_suffix(" رو باز کن")
+        .or_else(|| norm.strip_suffix(" را باز کن"))
+        .or_else(|| norm.strip_suffix(" باز کن"))
+    {
+        let app = app.strip_prefix("برنامه ").unwrap_or(app).trim();
+        if let Some(target) = resolve_app(app) {
+            return Some(ControlCommand::OpenApp(target));
+        }
+    }
+    if let Some(app) = norm.strip_prefix("open ")
+        && let Some(target) = resolve_app(app.trim())
+    {
+        return Some(ControlCommand::OpenApp(target));
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persian_commands_parse() {
+        assert_eq!(parse_command("کپی کن"), Some(ControlCommand::Copy));
+        assert_eq!(parse_command("پیست کن."), Some(ControlCommand::Paste));
+        assert_eq!(parse_command("اسکرول کن"), Some(ControlCommand::ScrollDown));
+        assert_eq!(parse_command("بالا برو"), Some(ControlCommand::ScrollUp));
+        assert_eq!(
+            parse_command("پنجره رو ببند"),
+            Some(ControlCommand::CloseWindow)
+        );
+        assert_eq!(
+            parse_command("جمله رو حذف کن"),
+            Some(ControlCommand::DeleteSentence)
+        );
+        assert_eq!(
+            parse_command("همه رو انتخاب کن"),
+            Some(ControlCommand::SelectAll)
+        );
+    }
+
+    #[test]
+    fn arabic_script_and_zwnj_variants_parse() {
+        assert_eq!(parse_command("كپي كن"), Some(ControlCommand::Copy));
+        assert_eq!(parse_command("بی‌صدا کن"), Some(ControlCommand::Mute));
+    }
+
+    #[test]
+    fn english_commands_parse() {
+        assert_eq!(parse_command("Copy"), Some(ControlCommand::Copy));
+        assert_eq!(
+            parse_command("scroll down"),
+            Some(ControlCommand::ScrollDown)
+        );
+        assert_eq!(
+            parse_command("close window"),
+            Some(ControlCommand::CloseWindow)
+        );
+    }
+
+    #[test]
+    fn open_app_persian_and_english() {
+        assert_eq!(
+            parse_command("برنامه کروم رو باز کن"),
+            Some(ControlCommand::OpenApp("chrome".into()))
+        );
+        assert_eq!(
+            parse_command("ماشین حساب رو باز کن"),
+            Some(ControlCommand::OpenApp("calculator".into()))
+        );
+        assert_eq!(
+            parse_command("open telegram"),
+            Some(ControlCommand::OpenApp("telegram".into()))
+        );
+        assert_eq!(
+            parse_command("open notepad++"),
+            None,
+            "shell-ish names never launch"
+        );
+    }
+
+    #[test]
+    fn commands_inside_sentences_are_dictation() {
+        assert_eq!(parse_command("گفتم کپی کن ولی نکرد"), None);
+        assert_eq!(
+            parse_command("امروز کروم رو باز کن و بعد ایمیل رو چک کن"),
+            None
+        );
+        assert_eq!(parse_command("سلام چطوری"), None);
+        assert_eq!(parse_command(""), None);
+    }
+}

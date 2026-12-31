@@ -15,6 +15,7 @@ use crate::asr::worker::{AsrCommand, AsrUiEvent, AsrWorkerHandle};
 use crate::audio::capture::{AudioCaptureHandle, CaptureOutcome};
 use crate::audio::chime;
 use crate::clipboard::paste::{PasteOutcome, WindowTarget, current_target, paste_text_and_restore};
+use crate::control::{execute as execute_control, parse_command};
 use crate::hotkey::PlatformKeyboardHook;
 use crate::hotkey::state::HotkeyCommand;
 use crate::storage::autostart::sync_autostart;
@@ -956,12 +957,29 @@ impl AppCoordinator {
                 self.overlay_model.phase = OverlayPhase::Finalizing;
                 self.overlay.update(self.overlay_model.clone());
                 self.state = DictationState::Pasting;
+                // Voice control (v0.3): a whole utterance that is a command
+                // («کپی کن», «کروم رو باز کن») acts instead of being typed.
+                let command = if self.config.voice_control_enabled {
+                    parse_command(&text)
+                } else {
+                    None
+                };
+                if let Some(command) = &command {
+                    self.overlay_model.live_text = command.label();
+                    self.overlay.update(self.overlay_model.clone());
+                }
                 let tx = self.event_tx.clone();
                 let wake = self.wake;
                 match thread::Builder::new()
                     .name("clipboard-paste".into())
                     .spawn(move || {
-                        let outcome = paste_text_and_restore(&text, target);
+                        let outcome = match &command {
+                            Some(command) => match execute_control(command) {
+                                Ok(()) => PasteOutcome::PastedRestored,
+                                Err(error) => PasteOutcome::ClipboardLocked(error),
+                            },
+                            None => paste_text_and_restore(&text, target),
+                        };
                         let _ = tx.send(InternalEvent::PasteFinished {
                             session_id,
                             outcome,

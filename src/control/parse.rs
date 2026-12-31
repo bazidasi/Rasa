@@ -402,7 +402,7 @@ const PHRASES: &[(&[&str], ControlCommand)] = &[
         ControlCommand::ReopenTab,
     ),
     (
-        &["رسا ایست", "ایست رسا", "رسا وایسا", "رسا توقف", "stop rasa"],
+        &["رسا ایست", "ایست رسا", "رسا وایسا", "رسا توقف", "رسا تمام", "تمام رسا", "رسا تموم", "رسا پایان", "پایان رسا", "رسا خاموش", "stop rasa"],
         ControlCommand::StopListening,
     ),
     (
@@ -967,9 +967,15 @@ pub fn contains_wake_word(text: &str) -> bool {
 /// Stop phrases ending a hands-free / wake-activated session.
 pub fn is_stop_phrase(text: &str) -> bool {
     let norm = normalize(text);
-    ["رسا تمام", "تمام شد رسا", "رسا پایان", "پایان رسا", "رسا ایست", "ایست رسا"]
-        .iter()
-        .any(|p| norm == *p || norm.ends_with(&format!(" {p}")))
+    [
+        "رسا تمام", "تمام رسا", "رسا تموم", "تموم رسا", "رسا تمام شد",
+        "تمام شد رسا", "رسا تموم شد", "رسا پایان", "پایان رسا",
+        "رسا ایست", "ایست رسا", "رسا وایسا", "وایسا رسا", "رسا توقف",
+        "رسا خاموش", "خاموش شو رسا", "رسا بس کن", "بس کن رسا",
+        "تمام شد", "تموم شد",
+    ]
+    .iter()
+    .any(|p| norm == *p || norm.ends_with(&format!(" {p}")))
 }
 
 /// Removes the wake word (and anything before it) and a trailing stop
@@ -985,9 +991,20 @@ pub fn strip_wake_and_stop(text: &str) -> String {
     // Trailing stop phrase: «رسا تمام» / «تمام شد» at the very end.
     let norm_tail: Vec<String> = kept.iter().map(|t| normalize(t)).collect();
     for phrase in [
+        &["رسا", "تمام", "شد"][..],
+        &["رسا", "تموم", "شد"][..],
         &["رسا", "تمام"][..],
+        &["رسا", "تموم"][..],
+        &["رسا", "ایست"][..],
+        &["رسا", "وایسا"][..],
+        &["رسا", "توقف"][..],
+        &["رسا", "خاموش"][..],
         &["تمام", "شد"][..],
+        &["تموم", "شد"][..],
         &["رسا", "پایان"][..],
+        &["پایان", "رسا"][..],
+        &["تمام", "رسا"][..],
+        &["ایست", "رسا"][..],
     ] {
         if norm_tail.len() >= phrase.len()
             && norm_tail[norm_tail.len() - phrase.len()..]
@@ -998,6 +1015,15 @@ pub fn strip_wake_and_stop(text: &str) -> String {
             kept.truncate(kept.len() - phrase.len());
             break;
         }
+    }
+    if kept.len() == 1
+        && matches!(
+            normalize(kept[0]).as_str(),
+            "تمام" | "تموم" | "ایست" | "پایان" | "وایسا" | "توقف" | "خاموش"
+        )
+        && start > 0
+    {
+        return String::new();
     }
     kept.join(" ")
 }
@@ -1152,6 +1178,11 @@ mod tests {
         assert_eq!(parse_command("تب قبلی"), Some(ControlCommand::PrevTab));
         assert_eq!(parse_command("رسا ایست"), Some(ControlCommand::StopListening));
         assert!(is_stop_phrase("رسا ایست"));
+        assert!(is_stop_phrase("رسا تموم"));
+        assert!(is_stop_phrase("تمام رسا"));
+        assert_eq!(strip_wake_and_stop("رسا تمام"), "");
+        assert_eq!(strip_wake_and_stop("رسا ایست"), "");
+        assert_eq!(parse_command("رسا تمام"), Some(ControlCommand::StopListening));
         assert_eq!(parse_command("اسکرول چپ"), Some(ControlCommand::ScrollLeft));
         assert_eq!(parse_command("اسکرول راست"), Some(ControlCommand::ScrollRight));
         assert_eq!(parse_command("انتهای صفحه"), Some(ControlCommand::ScrollBottom));

@@ -1169,6 +1169,12 @@ impl AppCoordinator {
                 let DictationState::Recognizing { paste_target } = self.state else {
                     return;
                 };
+                // Final-text stop check: partials may never show the full
+                // «رسا تمام» before auto-finalize, so the completed text
+                // must end continuous listening too (else it restarts).
+                if is_stop_phrase(&text) {
+                    self.continuous_listening = false;
+                }
                 let text = if self.wake_activated {
                     strip_wake_and_stop(&text)
                 } else {

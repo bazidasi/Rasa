@@ -415,8 +415,13 @@ impl AppCoordinator {
             && self.config.wake_word_enabled
             && !self.paused
             && self.mic_test_audio.is_none()
+            // Let a success/status pill finish (and hide) before the hidden
+            // wake session starts; starting now would overwrite its model
+            // and strand the Listening box on screen.
+            && self.success_hide_at.is_none()
+            && self.error_hide_ticks == 0
         {
-            self.start_dictation();
+            self.start_dictation(false);
             if self.state == DictationState::Capturing {
                 self.wake_listening = true;
                 self.overlay.hide();
@@ -429,11 +434,24 @@ impl AppCoordinator {
             self.settings.poll_hotkey_capture(&mut rx_guard);
         }
         if self.state == DictationState::Capturing {
-            // Keep the pill's elapsed timer ticking while listening (brief §4).
-            if let Some(start) = self.capture_started_at {
-                self.overlay_model.elapsed = start.elapsed();
+            if self.wake_listening && self.error_hide_ticks == 0 {
+                // Idle wake-word listening is invisible: never (re)show the
+                // pill until «رسا» or the hotkey activates dictation.
+                self.overlay.hide();
+            } else {
+                // Keep the pill's elapsed timer ticking while listening (brief §4).
+                if let Some(start) = self.capture_started_at {
+                    self.overlay_model.elapsed = start.elapsed();
+                }
+                self.overlay.update(self.overlay_model.clone());
+                if self.wake_listening && self.error_hide_ticks > 0 {
+                    // Pill test / status flash over the hidden wake session.
+                    self.error_hide_ticks -= 1;
+                    if self.error_hide_ticks == 0 {
+                        self.overlay.hide();
+                    }
+                }
             }
-            self.overlay.update(self.overlay_model.clone());
         } else if self
             .success_hide_at
             .is_some_and(|deadline| Instant::now() >= deadline)
@@ -567,7 +585,9 @@ impl AppCoordinator {
                 if self.overlay_model.phase == OverlayPhase::Starting && capture.has_started() {
                     self.capture_started_at = Some(Instant::now());
                     self.overlay_model.phase = OverlayPhase::Listening;
-                    chime::play_start(self.config.sound_cues);
+                    if !self.wake_listening {
+                        chime::play_start(self.config.sound_cues);
+                    }
                 }
             }
             if let Some(outcome) = capture.finished() {
@@ -635,7 +655,7 @@ impl AppCoordinator {
         log_event(LogLevel::Info, "dictate-box", "hold started (button)");
         self.stop_mic_test();
         self.box_session = true;
-        self.start_dictation();
+        self.start_dictation(true);
         // Box mode never pastes into another app: drop the capture target.
         self.capture_target = None;
     }
@@ -659,7 +679,7 @@ impl AppCoordinator {
         match cmd {
             HotkeyCommand::StartRecording if !self.paused && self.state == DictationState::Idle => {
                 self.stop_mic_test();
-                self.start_dictation();
+                self.start_dictation(true);
             }
             HotkeyCommand::StopAndFinalize if self.state == DictationState::Capturing => {
                 let target = current_target();
@@ -676,7 +696,10 @@ impl AppCoordinator {
         self.wake_listening = false;
         self.wake_activated = true;
         self.capture_target = current_target();
+        self.capture_started_at = Some(Instant::now());
         self.overlay_model.phase = OverlayPhase::Listening;
+        self.overlay_model.elapsed = Duration::ZERO;
+        self.overlay_model.shown_at = Some(Instant::now());
         self.overlay_model.live_text = "رسا…".into();
         self.overlay.update(self.overlay_model.clone());
         chime::play_start(self.config.sound_cues);
@@ -700,7 +723,7 @@ impl AppCoordinator {
         });
     }
 
-    fn start_dictation(&mut self) {
+    fn start_dictation(&mut self, show_overlay: bool) {
         // %TEMP% fallback (task §6): storage trouble must not abort dictation.
         let (folder, used_temp_fallback) = recordings::folder_with_fallback();
         if used_temp_fallback {
@@ -757,7 +780,11 @@ impl AppCoordinator {
             scale: self.config.overlay_scale_percent as f32 / 100.0,
             position: self.config.overlay_position,
         };
-        self.overlay.update(self.overlay_model.clone());
+        if show_overlay {
+            self.overlay.update(self.overlay_model.clone());
+        } else {
+            self.overlay.hide();
+        }
     }
 
     fn stop_capture(&mut self, paste_target: Option<WindowTarget>, cancelled: bool) {

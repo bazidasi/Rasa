@@ -1,5 +1,13 @@
 # История изменений (Changelog)
 
+## [0.3.4] - 2026-12-31
+
+### Fixed
+- The Listening pill no longer stays on screen while idle: wake-word
+  listening is fully hidden, and the pill only appears during active
+  dictation (hotkey or after saying «رسا»). Success/status pills now
+  finish and hide before the hidden wake session restarts.
+
 ## [0.3.3] - 2026-12-31
 
 ### Added

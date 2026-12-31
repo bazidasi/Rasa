@@ -4,9 +4,11 @@
 
 ### Changed
 - Advanced mode is now the headline release line: Simple mode is pure
-  speech-to-text; Advanced adds instant voice commands and UI Automation
+  speech-to-text; Advanced adds voice commands and UI Automation
   named controls («ارسال رو بزن»), each with its own Settings switch.
   Same offline engine, no account, no network.
+- **Instant commands removed:** commands run only on the finalized
+  utterance, never from live partials; the Settings switch is gone.
 - **Wake-word listening removed:** capture starts only from the hotkey,
   the in-app button, or a bound mouse side button — never on its own
   while idle. In Advanced mode a hands-free start keeps commands and

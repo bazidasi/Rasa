@@ -105,9 +105,6 @@ pub struct UserConfig {
     /// On by default; set false to always type commands as dictation.
     pub voice_control_enabled: bool,
     pub app_mode: AppMode,
-    /// Execute whole-utterance commands from live partials, without
-    /// waiting for key release.
-    pub instant_commands_enabled: bool,
     /// Named controls («ارسال رو بزن») + verified scroll via Windows
     /// UI Automation.
     pub ui_automation_enabled: bool,
@@ -139,7 +136,6 @@ impl Default for UserConfig {
             overlay_position: OverlayPosition::BottomCenter,
             voice_control_enabled: true,
             app_mode: AppMode::Advanced,
-            instant_commands_enabled: true,
             ui_automation_enabled: true,
             punctuation_commands_enabled: true,
             personal_dictionary_enabled: true,
@@ -174,9 +170,6 @@ impl UserConfig {
     /// commands/UIA stay off whatever their toggles say.
     pub fn voice_commands_active(&self) -> bool {
         self.is_advanced() && self.voice_control_enabled
-    }
-    pub fn instant_commands_active(&self) -> bool {
-        self.voice_commands_active() && self.instant_commands_enabled
     }
     pub fn ui_automation_active(&self) -> bool {
         self.voice_commands_active() && self.ui_automation_enabled
@@ -300,12 +293,15 @@ mod tests {
         assert_eq!(config.overlay_position, OverlayPosition::BottomCenter);
         let old: UserConfig = serde_json::from_str(r#"{"first_run_completed":true}"#).unwrap();
         assert_eq!(old.app_mode, AppMode::Advanced);
-        assert!(old.instant_commands_active());
-        // Old configs may still carry the removed wake-word field; it is
-        // ignored on load and never re-saved.
-        let legacy: UserConfig =
-            serde_json::from_str(r#"{"wake_word_enabled":true}"#).unwrap();
-        assert!(!serde_json::to_string(&legacy).unwrap().contains("wake_word"));
+        // Old configs may still carry removed wake-word / instant-command
+        // fields; they are ignored on load and never re-saved.
+        let legacy: UserConfig = serde_json::from_str(
+            r#"{"wake_word_enabled":true,"instant_commands_enabled":true}"#,
+        )
+        .unwrap();
+        let saved = serde_json::to_string(&legacy).unwrap();
+        assert!(!saved.contains("wake_word"));
+        assert!(!saved.contains("instant_commands"));
         let simple = UserConfig {
             app_mode: AppMode::Simple,
             ..Default::default()

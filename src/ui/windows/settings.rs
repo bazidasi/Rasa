@@ -109,7 +109,6 @@ enum ControlId {
     MicTestBtn,
     AppModeSeg(usize),
     SwitchVoiceCommands,
-    SwitchInstant,
     SwitchUia,
     SwitchPunctuation,
     SwitchDictionary,
@@ -301,7 +300,6 @@ fn hit_test_layout(layout: &SettingsLayout, page: Page, x: f32, y: f32) -> Optio
             }
             let feature_ids = [
                 ControlId::SwitchVoiceCommands,
-                ControlId::SwitchInstant,
                 ControlId::SwitchUia,
                 ControlId::SwitchPunctuation,
                 ControlId::SwitchDictionary,
@@ -355,14 +353,13 @@ const HOME_FOCUS_ORDER: [ControlId; 8] = [
     ControlId::LangSeg(0),
 ];
 
-const SETTINGS_FOCUS_ORDER: [ControlId; 19] = [
+const SETTINGS_FOCUS_ORDER: [ControlId; 18] = [
     ControlId::NavHome,
     ControlId::NavSettings,
     ControlId::MicSelector,
     ControlId::MicTestBtn,
     ControlId::AppModeSeg(0),
     ControlId::SwitchVoiceCommands,
-    ControlId::SwitchInstant,
     ControlId::SwitchUia,
     ControlId::SwitchPunctuation,
     ControlId::SwitchDictionary,
@@ -411,15 +408,14 @@ struct SettingsState {
     pressed: Option<ControlId>,
     focused: Option<ControlId>,
     tracking_mouse: bool,
-    switch_anim: [f32; 11],
+    switch_anim: [f32; 10],
     anim_timer_active: bool,
 }
 
 impl SettingsState {
-    fn switch_targets(&self) -> [f32; 11] {
+    fn switch_targets(&self) -> [f32; 10] {
         [
             if self.config.voice_control_enabled { 1.0 } else { 0.0 },
-            if self.config.instant_commands_enabled { 1.0 } else { 0.0 },
             if self.config.ui_automation_enabled { 1.0 } else { 0.0 },
             if self.config.punctuation_commands_enabled { 1.0 } else { 0.0 },
             if self.config.personal_dictionary_enabled { 1.0 } else { 0.0 },
@@ -525,7 +521,6 @@ impl SettingsWindow {
             let palette = ThemePalette::for_mode(detect_windows_theme());
             let switch_anim = [
                 if initial_config.voice_control_enabled { 1.0 } else { 0.0 },
-                if initial_config.instant_commands_enabled { 1.0 } else { 0.0 },
                 if initial_config.ui_automation_enabled { 1.0 } else { 0.0 },
                 if initial_config.punctuation_commands_enabled { 1.0 } else { 0.0 },
                 if initial_config.personal_dictionary_enabled { 1.0 } else { 0.0 },
@@ -922,11 +917,6 @@ fn activate_control(st: &mut SettingsState, id: ControlId) {
         }
         ControlId::SwitchVoiceCommands => {
             st.config.voice_control_enabled = !st.config.voice_control_enabled;
-            let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
-            st.sync_anim_timer(); st.invalidate();
-        }
-        ControlId::SwitchInstant => {
-            st.config.instant_commands_enabled = !st.config.instant_commands_enabled;
             let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
             st.sync_anim_timer(); st.invalidate();
         }
@@ -1337,7 +1327,6 @@ fn paint_settings(st: &mut SettingsState) {
         );
         let feature_labels = [
             "Voice commands",
-            "Instant commands",
             "UI Automation",
             "Punctuation «ویرگول»",
             "Personal dictionary",
@@ -1346,14 +1335,13 @@ fn paint_settings(st: &mut SettingsState) {
         ];
         let feature_ids = [
             ControlId::SwitchVoiceCommands,
-            ControlId::SwitchInstant,
             ControlId::SwitchUia,
             ControlId::SwitchPunctuation,
             ControlId::SwitchDictionary,
             ControlId::SwitchMixedNames,
             ControlId::SwitchHistory,
         ];
-        for i in 0..7 {
+        for i in 0..6 {
             let row = l.feature_rows[i];
             let label_r = RectF {
                 left: row.left,
@@ -1363,7 +1351,7 @@ fn paint_settings(st: &mut SettingsState) {
             };
             // In Simple mode the advanced-only switches are dimmed: their
             // saved state is kept but has no effect until Advanced.
-            let dimmed = !st.config.is_advanced() && i < 3;
+            let dimmed = !st.config.is_advanced() && i < 2;
             draw_text(
                 rt, feature_labels[i], &res.fmt_body, label_r,
                 if dimmed { p.text_muted } else { p.text_primary },
@@ -1381,7 +1369,7 @@ fn paint_settings(st: &mut SettingsState) {
             rt,
             "Activation: button only",
             &res.fmt_body,
-            l.feature_rows[7],
+            l.feature_rows[6],
             p.text_muted,
         );
 
@@ -1418,7 +1406,7 @@ fn paint_settings(st: &mut SettingsState) {
                 label_r,
                 p.text_primary,
             );
-            draw_switch(rt, l.switches[i], st.switch_anim[i + 7], hovered, focused, &p);
+            draw_switch(rt, l.switches[i], st.switch_anim[i + 6], hovered, focused, &p);
         }
 
         if let Some(div_b) = brush(rt, p.border) {

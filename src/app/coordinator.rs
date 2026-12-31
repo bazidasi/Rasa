@@ -177,8 +177,6 @@ pub(crate) struct AppCoordinator {
     last_commands: Vec<ControlCommand>,
     /// Last live partial + when it last changed (continuous auto-finalize).
     last_partial: (String, Option<Instant>),
-    /// Instant command seen in partials: (label, consecutive sightings).
-    instant_pending: Option<(String, u8)>,
     /// A continuous utterance flush is in flight (capture stays live).
     continuous_flush: bool,
     /// Restarting capture inside continuous listening: no chime/flicker.
@@ -361,7 +359,6 @@ impl AppCoordinator {
             continuous_listening: false,
             last_commands: Vec::new(),
             last_partial: (String::new(), None),
-            instant_pending: None,
             continuous_flush: false,
             seamless_restart: false,
             capture_started_at: None,
@@ -1061,79 +1058,6 @@ impl AppCoordinator {
                         chime::play_stop(self.config.sound_cues);
                         return;
                     }
-                    // Instant commands: execute from partials, no key
-                    // release needed. Two identical consecutive partials
-                    // guard against recognizer flicker.
-                    if self.state == DictationState::Capturing
-                        && self.config.instant_commands_active()
-                        && !self.box_session
-                    {
-                        let stripped = strip_stop_phrase(&text);
-                        let parsed = parse_commands(&stripped);
-                        if let Some(commands) = self.resolve_commands(parsed) {
-                            let label = commands
-                                .iter()
-                                .map(|c| c.label())
-                                .collect::<Vec<_>>()
-                                .join(" ← ");
-                            let count = match &self.instant_pending {
-                                Some((l, c)) if *l == label => c + 1,
-                                _ => 1,
-                            };
-                            if count >= 2 || self.overlay_model.level_rms < 0.02 {
-                                self.instant_pending = None;
-                                let stop_session =
-                                    commands.contains(&ControlCommand::StopListening);
-                                if stop_session {
-                                    self.continuous_listening = false;
-                                }
-                                if commands == [ControlCommand::ShowGuide] {
-                                    self.show_guide_notice();
-                                } else if commands == [ControlCommand::ShowControls] {
-                                    self.show_controls_notice();
-                                } else {
-                                    self.session_status =
-                                        Some(OverlayPhase::Notice(label.clone()));
-                                    self.last_commands = commands.clone();
-                                    let uia = self.config.ui_automation_active();
-                                    thread::spawn(move || {
-                                        for (i, command) in commands.iter().enumerate() {
-                                            if i > 0 {
-                                                thread::sleep(Duration::from_millis(400));
-                                            }
-                                            let _ = execute_control(command, uia);
-                                        }
-                                    });
-                                }
-                                if stop_session {
-                                    PlatformKeyboardHook::abort_recording();
-                                    self.cancel_dictation();
-                                } else if self.continuous_listening {
-                                    // Stay in the same live session: reset
-                                    // the recognizer in place, pill stays.
-                                    self.asr.send(AsrCommand::ResetSession {
-                                        session_id: self.active_session_id,
-                                        flush: false,
-                                    });
-                                    self.last_partial = (String::new(), None);
-                                    let notice = match self.session_status.take() {
-                                        Some(OverlayPhase::Notice(msg)) => msg,
-                                        _ => label,
-                                    };
-                                    self.overlay_model.phase = OverlayPhase::Listening;
-                                    self.overlay_model.live_text = notice;
-                                    self.overlay.update(self.overlay_model.clone());
-                                    self.capture_target = current_target();
-                                } else {
-                                    self.cancel_dictation();
-                                }
-                                return;
-                            }
-                            self.instant_pending = Some((label, count));
-                        } else {
-                            self.instant_pending = None;
-                        }
-                    }
                     self.overlay_model.live_text = text;
                     self.overlay.update(self.overlay_model.clone());
                 }
@@ -1391,7 +1315,6 @@ impl AppCoordinator {
 
     fn end_session(&mut self) {
         self.box_session = false;
-        self.instant_pending = None;
         self.active_cancel_flag = None;
         self.active_recording = None;
         self.capture_started_at = None;
@@ -1988,7 +1911,6 @@ mod win32_runner {
             continuous_listening: false,
             last_commands: Vec::new(),
             last_partial: (String::new(), None),
-            instant_pending: None,
             continuous_flush: false,
             seamless_restart: false,
             capture_started_at: None,

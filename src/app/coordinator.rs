@@ -16,8 +16,8 @@ use crate::audio::capture::{AudioCaptureHandle, CaptureOutcome};
 use crate::audio::chime;
 use crate::clipboard::paste::{PasteOutcome, WindowTarget, current_target, paste_text_and_restore};
 use crate::control::{
-    contains_wake_word, execute_with_options as execute_control, is_stop_phrase, parse_command,
-    strip_wake_and_stop,
+    ControlCommand, contains_wake_word, execute_with_options as execute_control, is_stop_phrase,
+    list_controls, parse_commands, strip_wake_and_stop,
 };
 use crate::hotkey::PlatformKeyboardHook;
 use crate::hotkey::state::HotkeyCommand;
@@ -171,6 +171,13 @@ pub(crate) struct AppCoordinator {
     wake_listening: bool,
     /// Current session was activated by the wake word (hands-free).
     wake_activated: bool,
+    /// After «رسا», keep listening utterance after utterance — commands
+    /// and dictation need no wake prefix — until «رسا تمام» / «رسا ایست».
+    continuous_listening: bool,
+    /// Last executed command chain, for «دوباره» / «بیشتر».
+    last_commands: Vec<ControlCommand>,
+    /// Last live partial + when it last changed (continuous auto-finalize).
+    last_partial: (String, Option<Instant>),
     /// Instant command seen in partials: (label, consecutive sightings).
     instant_pending: Option<(String, u8)>,
     capture_started_at: Option<Instant>,
@@ -350,6 +357,9 @@ impl AppCoordinator {
             box_session: false,
             wake_listening: false,
             wake_activated: false,
+            continuous_listening: false,
+            last_commands: Vec::new(),
+            last_partial: (String::new(), None),
             instant_pending: None,
             capture_started_at: None,
             capture_target: None,
@@ -421,6 +431,40 @@ impl AppCoordinator {
 
     fn on_ui_tick(&mut self) {
         self.drain_events();
+        // Continuous listening: after «رسا» each finished utterance is
+        // followed by a fresh capture — no wake prefix per command —
+        // until «رسا تمام» / «رسا ایست».
+        if self.continuous_listening
+            && self.state == DictationState::Idle
+            && self.config.wake_listening_active()
+            && !self.paused
+            && self.mic_test_audio.is_none()
+        {
+            self.success_hide_at = None;
+            self.error_hide_ticks = 0;
+            self.start_dictation(true);
+            if self.state == DictationState::Capturing {
+                self.wake_activated = true;
+                self.wake_listening = false;
+            }
+        }
+        // Continuous dictation auto-finalize: partial unchanged for a
+        // beat and the mic is quiet -> commit this utterance, then the
+        // restart above keeps listening for the next one.
+        if self.continuous_listening
+            && self.state == DictationState::Capturing
+            && !self.wake_listening
+            && !self.last_partial.0.trim().is_empty()
+            && self
+                .last_partial
+                .1
+                .is_some_and(|at| at.elapsed() >= Duration::from_millis(1400))
+            && self.overlay_model.level_rms < 0.02
+        {
+            let target = self.original_target();
+            self.last_partial = (String::new(), None);
+            self.stop_capture(target, false);
+        }
         // Wake word: keep a hidden listening session while idle; rotate it
         // every 30s so the temp recording stays bounded.
         if self.wake_listening
@@ -430,6 +474,7 @@ impl AppCoordinator {
         {
             self.cancel_dictation();
         } else if self.state == DictationState::Idle
+            && !self.continuous_listening
             && self.config.wake_listening_active()
             && !self.paused
             && self.mic_test_audio.is_none()
@@ -662,8 +707,11 @@ impl AppCoordinator {
     fn toggle_pause(&mut self) {
         self.paused = !self.paused;
         PlatformKeyboardHook::set_paused(self.paused);
-        if self.paused && self.state == DictationState::Capturing {
-            self.cancel_dictation();
+        if self.paused {
+            self.continuous_listening = false;
+            if self.state == DictationState::Capturing {
+                self.cancel_dictation();
+            }
         }
         self.set_tray_state();
     }
@@ -709,7 +757,10 @@ impl AppCoordinator {
                 self.stop_capture(target, false);
                 chime::play_stop(self.config.sound_cues && was_listening);
             }
-            HotkeyCommand::CancelRecording => self.cancel_dictation(),
+            HotkeyCommand::CancelRecording => {
+                self.continuous_listening = false;
+                self.cancel_dictation();
+            }
             _ => {}
         }
     }
@@ -717,6 +768,7 @@ impl AppCoordinator {
     fn activate_wake_session(&mut self) {
         self.wake_listening = false;
         self.wake_activated = true;
+        self.continuous_listening = true;
         self.capture_target = current_target();
         self.capture_started_at = Some(Instant::now());
         self.overlay_model.phase = OverlayPhase::Listening;
@@ -725,6 +777,36 @@ impl AppCoordinator {
         self.overlay_model.live_text = "رسا…".into();
         self.overlay.update(self.overlay_model.clone());
         chime::play_start(self.config.sound_cues);
+    }
+
+    /// Expand «دوباره» to the last chain; `None` when there is nothing
+    /// to repeat. Stop/show-controls are handled by the caller.
+    fn resolve_commands(&self, commands: Vec<ControlCommand>) -> Option<Vec<ControlCommand>> {
+        let mut out = Vec::new();
+        for command in commands {
+            if command == ControlCommand::RepeatLast {
+                if self.last_commands.is_empty() {
+                    return None;
+                }
+                out.extend(self.last_commands.iter().cloned());
+            } else {
+                out.push(command);
+            }
+        }
+        Some(out)
+    }
+
+    fn show_controls_notice(&mut self) {
+        match list_controls() {
+            Ok(labels) => {
+                self.session_status = Some(OverlayPhase::Notice(
+                    labels.into_iter().take(10).collect::<Vec<_>>().join(" | "),
+                ));
+            }
+            Err(error) => {
+                self.session_status = Some(OverlayPhase::Error(error));
+            }
+        }
     }
 
     fn begin_asr(&mut self, recording: Arc<Recording>) {
@@ -1001,8 +1083,13 @@ impl AppCoordinator {
                     if self.box_session {
                         self.settings.set_dictate_partial(&text);
                     }
-                    // Stop word ends hands-free without touching the key.
+                    if self.last_partial.0 != text {
+                        self.last_partial = (text.clone(), Some(Instant::now()));
+                    }
+                    // Stop word ends continuous listening («رسا تمام» /
+                    // «رسا ایست») without touching the key.
                     if self.state == DictationState::Capturing && is_stop_phrase(&text) {
+                        self.continuous_listening = false;
                         let target = self.original_target();
                         self.stop_capture(target, false);
                         chime::play_stop(self.config.sound_cues);
@@ -1016,19 +1103,40 @@ impl AppCoordinator {
                         && !self.box_session
                     {
                         let stripped = strip_wake_and_stop(&text);
-                        if let Some(command) = parse_command(&stripped) {
-                            let label = command.label();
+                        let parsed = parse_commands(&stripped);
+                        if let Some(commands) = self.resolve_commands(parsed) {
+                            let label = commands
+                                .iter()
+                                .map(|c| c.label())
+                                .collect::<Vec<_>>()
+                                .join(" ← ");
                             let count = match &self.instant_pending {
                                 Some((l, c)) if *l == label => c + 1,
                                 _ => 1,
                             };
                             if count >= 2 {
                                 self.instant_pending = None;
-                                self.session_status = Some(OverlayPhase::Notice(label.clone()));
-                                let uia = self.config.ui_automation_active();
-                                thread::spawn(move || {
-                                    let _ = execute_control(&command, uia);
-                                });
+                                if commands
+                                    .contains(&ControlCommand::StopListening)
+                                {
+                                    self.continuous_listening = false;
+                                }
+                                if commands == [ControlCommand::ShowControls] {
+                                    self.show_controls_notice();
+                                } else {
+                                    self.session_status =
+                                        Some(OverlayPhase::Notice(label.clone()));
+                                    self.last_commands = commands.clone();
+                                    let uia = self.config.ui_automation_active();
+                                    thread::spawn(move || {
+                                        for (i, command) in commands.iter().enumerate() {
+                                            if i > 0 {
+                                                thread::sleep(Duration::from_millis(400));
+                                            }
+                                            let _ = execute_control(command, uia);
+                                        }
+                                    });
+                                }
                                 self.cancel_dictation();
                                 return;
                             }
@@ -1110,15 +1218,36 @@ impl AppCoordinator {
                 self.state = DictationState::Pasting;
                 // Voice control (v0.3): a whole utterance that is a command
                 // («کپی کن», «کروم رو باز کن») acts instead of being typed.
-                let command = if self.config.voice_commands_active() {
-                    parse_command(&text)
+                let commands = if self.config.voice_commands_active() {
+                    self.resolve_commands(parse_commands(&text))
+                        .filter(|c| !c.is_empty())
                 } else {
                     None
                 };
-                if let Some(command) = &command {
-                    self.overlay_model.live_text = command.label();
+                if let Some(commands) = &commands {
+                    if commands.contains(&ControlCommand::StopListening) {
+                        self.continuous_listening = false;
+                    }
+                    self.overlay_model.live_text = commands
+                        .iter()
+                        .map(|c| c.label())
+                        .collect::<Vec<_>>()
+                        .join(" ← ");
                     self.overlay.update(self.overlay_model.clone());
+                    if *commands != [ControlCommand::ShowControls] {
+                        self.last_commands = commands.clone();
+                    }
                 }
+                if commands.as_deref() == Some(&[ControlCommand::ShowControls]) {
+                    self.show_controls_notice();
+                    self.end_session();
+                    return;
+                }
+                let command = commands.map(|cmds| {
+                    cmds.into_iter()
+                        .filter(|c| *c != ControlCommand::StopListening)
+                        .collect::<Vec<_>>()
+                }).filter(|cmds| !cmds.is_empty());
                 let tx = self.event_tx.clone();
                 let wake = self.wake;
                 let uia = self.config.ui_automation_active();
@@ -1126,10 +1255,22 @@ impl AppCoordinator {
                     .name("clipboard-paste".into())
                     .spawn(move || {
                         let outcome = match &command {
-                            Some(command) => match execute_control(command, uia) {
-                                Ok(()) => PasteOutcome::PastedRestored,
-                                Err(error) => PasteOutcome::ClipboardLocked(error),
-                            },
+                            Some(commands) => {
+                                let mut result = Ok(());
+                                for (i, cmd) in commands.iter().enumerate() {
+                                    if i > 0 {
+                                        thread::sleep(Duration::from_millis(400));
+                                    }
+                                    result = execute_control(cmd, uia);
+                                    if result.is_err() {
+                                        break;
+                                    }
+                                }
+                                match result {
+                                    Ok(()) => PasteOutcome::PastedRestored,
+                                    Err(error) => PasteOutcome::ClipboardLocked(error),
+                                }
+                            }
                             None => paste_text_and_restore(&text, target),
                         };
                         let _ = tx.send(InternalEvent::PasteFinished {
@@ -1281,8 +1422,11 @@ impl AppCoordinator {
                 let auto_updates_enabled_now =
                     !self.config.auto_check_updates && new_cfg.auto_check_updates;
                 self.config = new_cfg.sanitized();
-                if !self.config.wake_listening_active() && self.wake_listening {
-                    self.cancel_dictation();
+                if !self.config.wake_listening_active() {
+                    self.continuous_listening = false;
+                    if self.wake_listening {
+                        self.cancel_dictation();
+                    }
                 }
                 self.config.last_update_check_unix_ms =
                     self.config.last_update_check_unix_ms.max(prev_last_check);
@@ -1804,6 +1948,9 @@ mod win32_runner {
             box_session: false,
             wake_listening: false,
             wake_activated: false,
+            continuous_listening: false,
+            last_commands: Vec::new(),
+            last_partial: (String::new(), None),
             instant_pending: None,
             capture_started_at: None,
             capture_target: None,

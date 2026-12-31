@@ -35,6 +35,31 @@ pub enum ControlCommand {
     VolumeUp,
     VolumeDown,
     Mute,
+    // 0.4.0 priority 1+2
+    RepeatLast,
+    Back,
+    Forward,
+    Refresh,
+    NewTab,
+    CloseTab,
+    NextTab,
+    PrevTab,
+    ReopenTab,
+    StopListening,
+    ScrollLeft,
+    ScrollRight,
+    ScrollTop,
+    ScrollBottom,
+    MediaPlayPause,
+    MediaNext,
+    MediaPrev,
+    MediaStop,
+    Screenshot,
+    SearchWeb(String),
+    OpenSite(String),
+    OpenFolder(String),
+    ShowControls,
+    ClickNumbered(u32),
 }
 
 impl ControlCommand {
@@ -68,6 +93,30 @@ impl ControlCommand {
             ControlCommand::VolumeUp => "🔊 صدا بیشتر".into(),
             ControlCommand::VolumeDown => "🔉 صدا کمتر".into(),
             ControlCommand::Mute => "🔇 بی‌صدا".into(),
+            ControlCommand::RepeatLast => "↻ دوباره".into(),
+            ControlCommand::Back => "⬅ برگرد".into(),
+            ControlCommand::Forward => "➡ جلو".into(),
+            ControlCommand::Refresh => "⟳ رفرش".into(),
+            ControlCommand::NewTab => "＋ تب جدید".into(),
+            ControlCommand::CloseTab => "✕ بستن تب".into(),
+            ControlCommand::NextTab => "⇥ تب بعدی".into(),
+            ControlCommand::PrevTab => "⇤ تب قبلی".into(),
+            ControlCommand::ReopenTab => "↩ تب بسته".into(),
+            ControlCommand::StopListening => "⏸ رسا ایست".into(),
+            ControlCommand::ScrollLeft => "⬅ اسکرول".into(),
+            ControlCommand::ScrollRight => "➡ اسکرول".into(),
+            ControlCommand::ScrollTop => "⤒ ابتدای صفحه".into(),
+            ControlCommand::ScrollBottom => "⤓ انتهای صفحه".into(),
+            ControlCommand::MediaPlayPause => "⏯ پخش/توقف".into(),
+            ControlCommand::MediaNext => "⏭ بعدی".into(),
+            ControlCommand::MediaPrev => "⏮ قبلی".into(),
+            ControlCommand::MediaStop => "⏹ توقف پخش".into(),
+            ControlCommand::Screenshot => "📸 اسکرین‌شات".into(),
+            ControlCommand::SearchWeb(q) => format!("🔍 {q}"),
+            ControlCommand::OpenSite(s) => format!("🌐 {s}"),
+            ControlCommand::OpenFolder(f) => format!("📁 {f}"),
+            ControlCommand::ShowControls => "🔢 کنترل‌ها".into(),
+            ControlCommand::ClickNumbered(n) => format!("🖱 شماره {n}"),
         }
     }
 }
@@ -310,6 +359,86 @@ const PHRASES: &[(&[&str], ControlCommand)] = &[
         &["بی صدا کن", "صدا رو قطع کن", "mute"],
         ControlCommand::Mute,
     ),
+    (
+        &["دوباره", "بیشتر", "تکرار کن", "یه بار دیگه", "again", "more", "repeat"],
+        ControlCommand::RepeatLast,
+    ),
+    (
+        &["برگرد", "برگرد عقب", "عقب", "صفحه قبلی", "back", "go back"],
+        ControlCommand::Back,
+    ),
+    (
+        &["برو جلو", "جلو", "صفحه بعدی", "forward", "go forward"],
+        ControlCommand::Forward,
+    ),
+    (
+        &["رفرش کن", "رفرش", "تازه کن", "بارگذاری مجدد", "refresh", "reload"],
+        ControlCommand::Refresh,
+    ),
+    (
+        &["تب جدید", "تب جدید باز کن", "new tab"],
+        ControlCommand::NewTab,
+    ),
+    (
+        &["تب رو ببند", "این تب رو ببند", "بستن تب", "close tab"],
+        ControlCommand::CloseTab,
+    ),
+    (
+        &["تب بعدی", "next tab"],
+        ControlCommand::NextTab,
+    ),
+    (
+        &["تب قبلی", "previous tab", "prev tab"],
+        ControlCommand::PrevTab,
+    ),
+    (
+        &["تب بسته رو برگردون", "تب رو برگردون", "reopen tab"],
+        ControlCommand::ReopenTab,
+    ),
+    (
+        &["رسا ایست", "ایست رسا", "رسا وایسا", "رسا توقف", "stop rasa"],
+        ControlCommand::StopListening,
+    ),
+    (
+        &["اسکرول چپ", "اسکرول کن چپ", "چپ اسکرول کن", "scroll left"],
+        ControlCommand::ScrollLeft,
+    ),
+    (
+        &["اسکرول راست", "اسکرول کن راست", "راست اسکرول کن", "scroll right"],
+        ControlCommand::ScrollRight,
+    ),
+    (
+        &["ابتدای صفحه", "اول صفحه", "برو اول صفحه", "scroll to top", "top"],
+        ControlCommand::ScrollTop,
+    ),
+    (
+        &["انتهای صفحه", "آخر صفحه", "برو آخر صفحه", "scroll to bottom", "bottom"],
+        ControlCommand::ScrollBottom,
+    ),
+    (
+        &["پخش کن", "پخش", "توقف پخش", "مکث", "play", "pause", "play pause"],
+        ControlCommand::MediaPlayPause,
+    ),
+    (
+        &["آهنگ بعدی", "ترک بعدی", "next track", "next song"],
+        ControlCommand::MediaNext,
+    ),
+    (
+        &["آهنگ قبلی", "ترک قبلی", "previous track", "prev song"],
+        ControlCommand::MediaPrev,
+    ),
+    (
+        &["پخش رو قطع کن", "stop media", "media stop"],
+        ControlCommand::MediaStop,
+    ),
+    (
+        &["اسکرین شات بگیر", "اسکرین شات", "عکس صفحه بگیر", "screenshot", "take screenshot"],
+        ControlCommand::Screenshot,
+    ),
+    (
+        &["کنترل ها رو نشون بده", "کنترلها رو نشون بده", "شماره ها رو نشون بده", "show controls", "show numbers"],
+        ControlCommand::ShowControls,
+    ),
 ];
 
 /// Spoken Persian control names -> names English UIs actually expose via
@@ -481,10 +610,44 @@ pub fn parse_command(text: &str) -> Option<ControlCommand> {
     // Tolerant scroll patterns: word order / extra filler («صفحه رو اسکرول
     // کن پایین», «یه کم اسکرول کن») still counts when اسکرول is present.
     if norm.contains("اسکرول") || norm.contains("scroll") {
+        if norm.contains("چپ") || norm.contains("left") {
+            return Some(ControlCommand::ScrollLeft);
+        }
+        if norm.contains("راست") || norm.contains("right") {
+            return Some(ControlCommand::ScrollRight);
+        }
         if norm.contains("بالا") || norm.contains("up") {
             return Some(ControlCommand::ScrollUp);
         }
         return Some(ControlCommand::ScrollDown);
+    }
+    // «شماره ۳ رو بزن» / "click number 3" (Persian digits normalized below)
+    if let Some(cmd) = parse_numbered(&norm) {
+        return Some(cmd);
+    }
+    // «جستجو کن X» / «سرچ کن X» / "search for X" -> web search.
+    for prefix in ["جستجو کن ", "سرچ کن ", "گوگل کن ", "search for ", "search ", "google "] {
+        if let Some(query) = norm.strip_prefix(prefix) {
+            let query = query.trim();
+            if !query.is_empty() && query.split_whitespace().count() <= 12 {
+                return Some(ControlCommand::SearchWeb(query.to_string()));
+            }
+        }
+    }
+    // «سایت X رو باز کن» / «برو به X» / "open site X" -> browser.
+    if let Some(site) = norm
+        .strip_prefix("سایت ")
+        .and_then(|s| s.strip_suffix(" رو باز کن").or_else(|| s.strip_suffix(" را باز کن")).or(Some(s)))
+        .or_else(|| norm.strip_prefix("برو به "))
+        .or_else(|| norm.strip_prefix("open site "))
+        .or_else(|| norm.strip_prefix("go to "))
+        && let Some(site) = resolve_site(site.trim())
+    {
+        return Some(ControlCommand::OpenSite(site));
+    }
+    // «پوشه دانلود رو باز کن» / "open downloads folder"
+    if let Some(folder) = parse_folder(&norm) {
+        return Some(ControlCommand::OpenFolder(folder));
     }
     // «[برنامه] X رو باز کن» / «X را باز کن» / "open X"
     if let Some(app) = norm
@@ -505,6 +668,134 @@ pub fn parse_command(text: &str) -> Option<ControlCommand> {
     parse_click(&norm)
 }
 
+fn fa_digit(c: char) -> Option<u32> {
+    match c {
+        '۰'..='۹' => Some(c as u32 - '۰' as u32),
+        '٠'..='٩' => Some(c as u32 - '٠' as u32),
+        '0'..='9' => Some(c as u32 - '0' as u32),
+        _ => None,
+    }
+}
+
+const FA_NUMBERS: &[(&str, u32)] = &[
+    ("یک", 1), ("دو", 2), ("سه", 3), ("چهار", 4), ("پنج", 5),
+    ("شش", 6), ("هفت", 7), ("هشت", 8), ("نه", 9), ("ده", 10),
+    ("یازده", 11), ("دوازده", 12), ("سیزده", 13), ("چهارده", 14),
+    ("پانزده", 15), ("شانزده", 16), ("هفده", 17), ("هجده", 18),
+    ("نوزده", 19), ("بیست", 20),
+];
+
+fn parse_numbered(norm: &str) -> Option<ControlCommand> {
+    let rest = norm
+        .strip_prefix("شماره ")
+        .or_else(|| norm.strip_prefix("گزینه شماره "))
+        .or_else(|| norm.strip_prefix("click number "))
+        .or_else(|| norm.strip_prefix("number "))?;
+    let rest = rest
+        .strip_suffix(" رو بزن")
+        .or_else(|| rest.strip_suffix(" را بزن"))
+        .or_else(|| rest.strip_suffix(" رو انتخاب کن"))
+        .unwrap_or(rest)
+        .trim();
+    if let Some((_, n)) = FA_NUMBERS.iter().find(|(w, _)| *w == rest) {
+        return Some(ControlCommand::ClickNumbered(*n));
+    }
+    let mut value: u32 = 0;
+    let mut any = false;
+    for c in rest.chars() {
+        value = value.checked_mul(10)?.checked_add(fa_digit(c)?)?;
+        any = true;
+    }
+    (any && (1..=50).contains(&value)).then_some(ControlCommand::ClickNumbered(value))
+}
+
+/// Spoken site -> URL. Known names map to domains; a dotted plain name is
+/// taken as a domain. Anything shell-like is rejected.
+fn resolve_site(spoken: &str) -> Option<String> {
+    let known: &[(&[&str], &str)] = &[
+        (&["یوتیوب", "youtube"], "https://www.youtube.com"),
+        (&["گوگل", "google"], "https://www.google.com"),
+        (&["گیت هاب", "github"], "https://github.com"),
+        (&["ایکس", "توییتر", "twitter", "x"], "https://x.com"),
+        (&["تلگرام", "telegram"], "https://web.telegram.org"),
+        (&["اینستاگرام", "instagram"], "https://www.instagram.com"),
+        (&["آپارات", "aparat"], "https://www.aparat.com"),
+        (&["چت جی پی تی", "chatgpt"], "https://chatgpt.com"),
+        (&["ویکی پدیا", "wikipedia"], "https://fa.wikipedia.org"),
+        (&["جی میل", "gmail"], "https://mail.google.com"),
+    ];
+    for (names, url) in known {
+        if names.contains(&spoken) {
+            return Some((*url).to_string());
+        }
+    }
+    let domain = spoken.replace(' ', "");
+    let plain = domain.contains('.')
+        && domain.len() <= 80
+        && domain
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '/'));
+    plain.then(|| format!("https://{domain}"))
+}
+
+fn parse_folder(norm: &str) -> Option<String> {
+    let name = norm
+        .strip_prefix("پوشه ")
+        .and_then(|s| {
+            s.strip_suffix(" رو باز کن")
+                .or_else(|| s.strip_suffix(" را باز کن"))
+                .or_else(|| s.strip_suffix(" باز کن"))
+                .or(Some(s))
+        })
+        .or_else(|| norm.strip_prefix("open ").and_then(|s| s.strip_suffix(" folder")))
+        .or_else(|| norm.strip_suffix(" folder"))?;
+    let name = name.trim();
+    let known: &[(&[&str], &str)] = &[
+        (&["دانلود", "دانلودها", "downloads", "download"], "Downloads"),
+        (&["اسناد", "داکیومنت", "documents", "document"], "Documents"),
+        (&["دسکتاپ", "desktop"], "Desktop"),
+        (&["عکس ها", "عکسها", "تصاویر", "pictures", "photos"], "Pictures"),
+        (&["موسیقی", "موزیک", "music"], "Music"),
+        (&["ویدیوها", "ویدیو", "videos", "video"], "Videos"),
+        (&["خانه", "هوم", "home"], ""),
+    ];
+    for (names, folder) in known {
+        if names.contains(&name) {
+            return Some((*folder).to_string());
+        }
+    }
+    // Plain ASCII folder name under the user home only.
+    let plain = !name.is_empty()
+        && name.len() <= 40
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_'));
+    plain.then(|| name.to_string())
+}
+
+/// Chained commands joined with «و» / "and": «کروم رو باز کن و اسکرول کن
+/// پایین». Every segment must parse as a command on its own; otherwise
+/// the whole utterance is dictation (returns empty).
+pub fn parse_commands(text: &str) -> Vec<ControlCommand> {
+    if let Some(single) = parse_command(text) {
+        return vec![single];
+    }
+    let norm = normalize(text);
+    for sep in [" و ", " and "] {
+        if norm.contains(sep) {
+            let parts: Vec<&str> = norm.split(sep).collect();
+            if parts.len() >= 2 && parts.len() <= 4 {
+                let commands: Vec<ControlCommand> =
+                    parts.iter().filter_map(|p| parse_command(p)).collect();
+                if commands.len() == parts.len() {
+                    return commands;
+                }
+            }
+        }
+    }
+    Vec::new()
+}
+
 /// Wake word «رسا» as a whole token anywhere in a partial.
 pub fn contains_wake_word(text: &str) -> bool {
     normalize(text)
@@ -515,7 +806,7 @@ pub fn contains_wake_word(text: &str) -> bool {
 /// Stop phrases ending a hands-free / wake-activated session.
 pub fn is_stop_phrase(text: &str) -> bool {
     let norm = normalize(text);
-    ["رسا تمام", "تمام شد رسا", "رسا پایان", "پایان رسا"]
+    ["رسا تمام", "تمام شد رسا", "رسا پایان", "پایان رسا", "رسا ایست", "ایست رسا"]
         .iter()
         .any(|p| norm == *p || norm.ends_with(&format!(" {p}")))
 }
@@ -685,6 +976,52 @@ mod tests {
         assert_eq!(parse_command("اینو بزن"), None);
         assert_eq!(parse_command("حرف بزن"), None);
         assert_eq!(parse_command("گفتم ارسال رو بزن ولی نزد"), None);
+    }
+
+    #[test]
+    fn priority_commands_parse() {
+        assert_eq!(parse_command("دوباره"), Some(ControlCommand::RepeatLast));
+        assert_eq!(parse_command("بیشتر"), Some(ControlCommand::RepeatLast));
+        assert_eq!(parse_command("برگرد"), Some(ControlCommand::Back));
+        assert_eq!(parse_command("برو جلو"), Some(ControlCommand::Forward));
+        assert_eq!(parse_command("رفرش کن"), Some(ControlCommand::Refresh));
+        assert_eq!(parse_command("تب جدید"), Some(ControlCommand::NewTab));
+        assert_eq!(parse_command("تب رو ببند"), Some(ControlCommand::CloseTab));
+        assert_eq!(parse_command("تب بعدی"), Some(ControlCommand::NextTab));
+        assert_eq!(parse_command("تب قبلی"), Some(ControlCommand::PrevTab));
+        assert_eq!(parse_command("رسا ایست"), Some(ControlCommand::StopListening));
+        assert!(is_stop_phrase("رسا ایست"));
+        assert_eq!(parse_command("اسکرول چپ"), Some(ControlCommand::ScrollLeft));
+        assert_eq!(parse_command("اسکرول راست"), Some(ControlCommand::ScrollRight));
+        assert_eq!(parse_command("انتهای صفحه"), Some(ControlCommand::ScrollBottom));
+        assert_eq!(parse_command("پخش کن"), Some(ControlCommand::MediaPlayPause));
+        assert_eq!(parse_command("آهنگ بعدی"), Some(ControlCommand::MediaNext));
+        assert_eq!(parse_command("اسکرین شات بگیر"), Some(ControlCommand::Screenshot));
+        assert_eq!(
+            parse_command("جستجو کن رسا تایپ صوتی"),
+            Some(ControlCommand::SearchWeb("رسا تایپ صوتی".into()))
+        );
+        assert_eq!(
+            parse_command("سایت یوتیوب رو باز کن"),
+            Some(ControlCommand::OpenSite("https://www.youtube.com".into()))
+        );
+        assert_eq!(
+            parse_command("پوشه دانلود رو باز کن"),
+            Some(ControlCommand::OpenFolder("Downloads".into()))
+        );
+        assert_eq!(parse_command("کنترل ها رو نشون بده"), Some(ControlCommand::ShowControls));
+        assert_eq!(parse_command("شماره ۳ رو بزن"), Some(ControlCommand::ClickNumbered(3)));
+        assert_eq!(parse_command("شماره سه رو بزن"), Some(ControlCommand::ClickNumbered(3)));
+        assert_eq!(
+            parse_commands("کروم رو باز کن و اسکرول کن پایین"),
+            vec![ControlCommand::OpenApp("chrome".into()), ControlCommand::ScrollDown]
+        );
+        assert_eq!(
+            parse_commands("کپی کن و پیست کن"),
+            vec![ControlCommand::Copy, ControlCommand::Paste]
+        );
+        // A dictated sentence with «و» is not a chain.
+        assert!(parse_commands("سلام و خداحافظ").is_empty());
     }
 
     #[test]

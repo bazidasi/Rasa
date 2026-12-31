@@ -26,6 +26,14 @@ enum Key {
     Down,
     Up,
     Left,
+    Right,
+    Home,
+    End,
+    F5,
+    MediaPlayPause,
+    MediaNext,
+    MediaPrev,
+    MediaStop,
 }
 
 /// The chord for commands that are pure keyboard shortcuts. `None` for
@@ -55,6 +63,21 @@ fn chord(command: &ControlCommand) -> Option<&'static [Key]> {
         ControlCommand::VolumeUp => &[VolumeUp],
         ControlCommand::VolumeDown => &[VolumeDown],
         ControlCommand::Mute => &[Mute],
+        ControlCommand::Back => &[Alt, Left],
+        ControlCommand::Forward => &[Alt, Right],
+        ControlCommand::Refresh => &[Primary, Char('r')],
+        ControlCommand::NewTab => &[Primary, Char('t')],
+        ControlCommand::CloseTab => &[Primary, Char('w')],
+        ControlCommand::NextTab => &[Primary, Tab],
+        ControlCommand::PrevTab => &[Primary, Shift, Tab],
+        ControlCommand::ReopenTab => &[Primary, Shift, Char('t')],
+        ControlCommand::ScrollTop => &[Primary, Home],
+        ControlCommand::ScrollBottom => &[Primary, End],
+        ControlCommand::MediaPlayPause => &[MediaPlayPause],
+        ControlCommand::MediaNext => &[MediaNext],
+        ControlCommand::MediaPrev => &[MediaPrev],
+        ControlCommand::MediaStop => &[MediaStop],
+        ControlCommand::Screenshot => &[Meta, Shift, Char('s')],
         _ => return None,
     })
 }
@@ -113,6 +136,26 @@ fn app_target(canonical: &str) -> (String, String) {
     (win.to_string(), mac.to_string())
 }
 
+fn percent_encode(text: &str) -> String {
+    let mut out = String::new();
+    for b in text.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// Numbered actionable controls in the foreground window (Windows UIA).
+/// Also snapshots them so «شماره N رو بزن» clicks the same element.
+pub fn list_controls() -> Result<Vec<String>, String> {
+    imp::show_controls()
+}
+
 pub fn execute(command: &ControlCommand) -> Result<(), String> {
     execute_with_options(command, true)
 }
@@ -133,6 +176,25 @@ pub fn execute_with_options(command: &ControlCommand, ui_automation: bool) -> Re
         ControlCommand::ScrollUp => imp::scroll(3, ui_automation),
         ControlCommand::PageDown => imp::page(true, ui_automation),
         ControlCommand::PageUp => imp::page(false, ui_automation),
+        ControlCommand::ScrollLeft => imp::scroll_horizontal(-3),
+        ControlCommand::ScrollRight => imp::scroll_horizontal(3),
+        ControlCommand::SearchWeb(query) => imp::open_url(&format!(
+            "https://www.google.com/search?q={}",
+            percent_encode(query)
+        )),
+        ControlCommand::OpenSite(url) => imp::open_url(url),
+        ControlCommand::OpenFolder(folder) => imp::open_folder(folder),
+        ControlCommand::ShowControls => imp::show_controls().map(|_| ()),
+        ControlCommand::ClickNumbered(n) => {
+            if ui_automation {
+                imp::click_numbered(*n)
+            } else {
+                Err("UI Automation is off in Settings".into())
+            }
+        }
+        ControlCommand::RepeatLast | ControlCommand::StopListening => {
+            Err("Handled by the coordinator".into())
+        }
         ControlCommand::MinimizeWindow => imp::minimize(),
         ControlCommand::MaximizeWindow => imp::maximize(),
         ControlCommand::DeleteSentence => imp::delete_sentence(),
@@ -184,12 +246,23 @@ mod imp {
             Key::Down => VK_DOWN,
             Key::Up => VK_UP,
             Key::Left => VK_LEFT,
+            Key::Right => VIRTUAL_KEY(0x27),
+            Key::Home => VIRTUAL_KEY(0x24),
+            Key::End => VIRTUAL_KEY(0x23),
+            Key::F5 => VIRTUAL_KEY(0x74),
+            Key::MediaPlayPause => VIRTUAL_KEY(0xB3),
+            Key::MediaNext => VIRTUAL_KEY(0xB0),
+            Key::MediaPrev => VIRTUAL_KEY(0xB1),
+            Key::MediaStop => VIRTUAL_KEY(0xB2),
             Key::Char(c) => match c {
                 'a' => VK_A,
                 'c' => VK_C,
                 'd' => VK_D,
                 'f' => VK_F,
+                'r' => VIRTUAL_KEY(0x52),
                 's' => VK_S,
+                't' => VIRTUAL_KEY(0x54),
+                'w' => VIRTUAL_KEY(0x57),
                 'v' => VK_V,
                 'x' => VK_X,
                 'z' => VK_Z,
@@ -271,6 +344,47 @@ mod imp {
 
     pub fn click_control(name: &str) -> Result<(), String> {
         crate::control::uia::click_control(name)
+    }
+
+    pub fn scroll_horizontal(notches: i32) -> Result<(), String> {
+        crate::control::uia::wheel_horizontal(notches)
+    }
+
+    pub fn open_url(url: &str) -> Result<(), String> {
+        let file = HSTRING::from(url);
+        let result = unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR::null(),
+                PCWSTR(file.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if result.0 as isize > 32 {
+            Ok(())
+        } else {
+            Err(format!("Could not open {url}"))
+        }
+    }
+
+    pub fn open_folder(folder: &str) -> Result<(), String> {
+        let home = std::env::var("USERPROFILE").unwrap_or_default();
+        let path = if folder.is_empty() {
+            home
+        } else {
+            format!("{home}\\{folder}")
+        };
+        open_url(&path)
+    }
+
+    pub fn show_controls() -> Result<Vec<String>, String> {
+        crate::control::uia::list_controls()
+    }
+
+    pub fn click_numbered(n: u32) -> Result<(), String> {
+        crate::control::uia::click_numbered(n)
     }
 
     pub fn delete_sentence() -> Result<(), String> {
@@ -422,12 +536,23 @@ mod imp {
             Key::Down => 0x7D,
             Key::Up => 0x7E,
             Key::Left => 0x7B,
+            Key::Right => 0x7C,
+            Key::Home => 0x73,
+            Key::End => 0x77,
+            Key::F5 => 0x60,
+            Key::MediaPlayPause => 0x34,
+            Key::MediaNext => 0x42,
+            Key::MediaPrev => 0x4F,
+            Key::MediaStop => 0x4C,
             Key::Char(c) => match c {
                 'a' => 0x00,
                 'c' => 0x08,
                 'd' => 0x02,
                 'f' => 0x03,
+                'r' => 0x0F,
                 's' => 0x01,
+                't' => 0x11,
+                'w' => 0x0D,
                 'v' => 0x09,
                 'x' => 0x07,
                 'z' => 0x06,
@@ -499,6 +624,44 @@ mod imp {
         // Named controls use Windows UI Automation (stage 1); macOS
         // Accessibility (AXUIElement) is a later stage.
         Err("Named controls need Windows for now".into())
+    }
+
+    pub fn scroll_horizontal(notches: i32) -> Result<(), String> {
+        let key = if notches < 0 { Key::Left } else { Key::Right };
+        for _ in 0..notches.unsigned_abs() * 3 {
+            send_chord(&[key])?;
+        }
+        Ok(())
+    }
+
+    pub fn open_url(url: &str) -> Result<(), String> {
+        let status = Command::new("open")
+            .arg(url)
+            .status()
+            .map_err(|e| e.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("Could not open {url}"))
+        }
+    }
+
+    pub fn open_folder(folder: &str) -> Result<(), String> {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let path = if folder.is_empty() {
+            home
+        } else {
+            format!("{home}/{folder}")
+        };
+        open_url(&path)
+    }
+
+    pub fn show_controls() -> Result<Vec<String>, String> {
+        Err("Numbered controls need Windows for now".into())
+    }
+
+    pub fn click_numbered(_n: u32) -> Result<(), String> {
+        Err("Numbered controls need Windows for now".into())
     }
 
     pub fn delete_sentence() -> Result<(), String> {
@@ -583,6 +746,21 @@ mod imp {
         Err("Voice control needs Windows or macOS".into())
     }
     pub fn open_app(_canonical: &str) -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn scroll_horizontal(_notches: i32) -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn open_url(_url: &str) -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn open_folder(_folder: &str) -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn show_controls() -> Result<Vec<String>, String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn click_numbered(_n: u32) -> Result<(), String> {
         Err("Voice control needs Windows or macOS".into())
     }
 }

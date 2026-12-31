@@ -580,3 +580,101 @@ pub fn scroll_uia(notches: i32, large: bool) -> bool {
     }
     false
 }
+
+/// Horizontal wheel over the foreground window center («اسکرول راست/چپ»).
+pub fn wheel_horizontal(notches: i32) -> Result<(), String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_HWHEEL;
+    wait_for_modifiers();
+    let hwnd = foreground()?;
+    let mut rect = RECT::default();
+    if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok() {
+        let _ = unsafe { SetCursorPos((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2) };
+        thread::sleep(Duration::from_millis(40));
+    }
+    for _ in 0..notches.unsigned_abs() {
+        send_mouse(MOUSEEVENTF_HWHEEL, (notches.signum() * 120) as u32)?;
+        thread::sleep(Duration::from_millis(30));
+    }
+    Ok(())
+}
+
+/// Snapshot for numbered controls: (name, center x, center y) in the order
+/// shown to the user, so «شماره N رو بزن» clicks what was listed.
+static NUMBERED_SNAPSHOT: std::sync::Mutex<Vec<(String, i32, i32)>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn numbered_candidates() -> Result<Vec<(String, i32, i32)>, String> {
+    let _com = ComGuard::new();
+    let automation = automation()?;
+    let root = unsafe { automation.ElementFromHandle(foreground()?) }
+        .map_err(|_| "UI Automation could not read the active window".to_string())?;
+    let mut items: Vec<(i32, i32, String, i32, i32)> = collect(&automation, &root, false)
+        .into_iter()
+        .filter(|c| {
+            c.enabled
+                && c.actionable
+                && !c.name.trim().is_empty()
+                && c.rect.right > c.rect.left
+                && c.rect.bottom > c.rect.top
+                // Skip huge containers; numbered controls are buttons/links.
+                && (c.rect.right - c.rect.left) < 900
+                && (c.rect.bottom - c.rect.top) < 300
+        })
+        .map(|c| {
+            (
+                c.rect.top,
+                c.rect.left,
+                c.name.trim().chars().take(40).collect::<String>(),
+                (c.rect.left + c.rect.right) / 2,
+                (c.rect.top + c.rect.bottom) / 2,
+            )
+        })
+        .collect();
+    items.sort_by_key(|(top, left, _, _, _)| (*top, *left));
+    let mut seen = std::collections::HashSet::new();
+    items.retain(|(_, _, name, x, y)| seen.insert((name.clone(), *x, *y)));
+    Ok(items
+        .into_iter()
+        .take(20)
+        .map(|(_, _, name, x, y)| (name, x, y))
+        .collect())
+}
+
+/// «کنترل‌ها رو نشون بده»: numbered actionable controls, top-to-bottom.
+pub fn list_controls() -> Result<Vec<String>, String> {
+    let items = numbered_candidates()?;
+    if items.is_empty() {
+        return Err("کنترلی پیدا نشد".into());
+    }
+    let labels: Vec<String> = items
+        .iter()
+        .enumerate()
+        .map(|(i, (name, _, _))| format!("{}: {}", i + 1, name))
+        .collect();
+    if let Ok(mut snap) = NUMBERED_SNAPSHOT.lock() {
+        *snap = items;
+    }
+    Ok(labels)
+}
+
+/// «شماره N رو بزن»: click the Nth control from the last listing
+/// (re-listing first when there is no snapshot yet).
+pub fn click_numbered(n: u32) -> Result<(), String> {
+    let snapshot = NUMBERED_SNAPSHOT
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_default();
+    let items = if snapshot.is_empty() {
+        let fresh = numbered_candidates()?;
+        if let Ok(mut snap) = NUMBERED_SNAPSHOT.lock() {
+            *snap = fresh.clone();
+        }
+        fresh
+    } else {
+        snapshot
+    };
+    let (_, x, y) = items
+        .get((n as usize).saturating_sub(1))
+        .ok_or_else(|| format!("شماره {n} وجود نداره"))?;
+    physical_click(*x, *y)
+}

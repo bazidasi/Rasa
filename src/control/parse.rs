@@ -50,7 +50,8 @@ pub enum ControlCommand {
     ScrollRight,
     ScrollTop,
     ScrollBottom,
-    MediaPlayPause,
+    MediaPlay,
+    MediaPause,
     MediaNext,
     MediaPrev,
     MediaStop,
@@ -63,6 +64,9 @@ pub enum ControlCommand {
     ReplaceText { from: String, to: String },
     Correction(String),
     ShowGuide,
+    /// «ترجمه کن»: translate dictated text (empty = last dictation)
+    /// and paste the translation. Handled by the coordinator.
+    TranslateText(String),
 }
 
 impl ControlCommand {
@@ -110,7 +114,8 @@ impl ControlCommand {
             ControlCommand::ScrollRight => "➡ اسکرول".into(),
             ControlCommand::ScrollTop => "⤒ ابتدای صفحه".into(),
             ControlCommand::ScrollBottom => "⤓ انتهای صفحه".into(),
-            ControlCommand::MediaPlayPause => "⏯ پخش/توقف".into(),
+            ControlCommand::MediaPlay => "▶ پخش".into(),
+            ControlCommand::MediaPause => "⏸ مکث".into(),
             ControlCommand::MediaNext => "⏭ بعدی".into(),
             ControlCommand::MediaPrev => "⏮ قبلی".into(),
             ControlCommand::MediaStop => "⏹ توقف پخش".into(),
@@ -123,6 +128,7 @@ impl ControlCommand {
             ControlCommand::ReplaceText { from, to } => format!("🔁 {from} ← {to}"),
             ControlCommand::Correction(text) => format!("✏️ {text}"),
             ControlCommand::ShowGuide => "❓ راهنما".into(),
+            ControlCommand::TranslateText(_) => "🌐 ترجمه".into(),
         }
     }
 }
@@ -422,8 +428,12 @@ const PHRASES: &[(&[&str], ControlCommand)] = &[
         ControlCommand::ScrollBottom,
     ),
     (
-        &["پخش کن", "پخش", "توقف پخش", "مکث", "play", "pause", "play pause"],
-        ControlCommand::MediaPlayPause,
+        &["پخش کن", "پخش", "ادامه بده", "play", "resume"],
+        ControlCommand::MediaPlay,
+    ),
+    (
+        &["مکث کن", "مکث", "توقف پخش", "نگهش دار", "pause"],
+        ControlCommand::MediaPause,
     ),
     (
         &["آهنگ بعدی", "ترک بعدی", "next track", "next song"],
@@ -666,7 +676,8 @@ fn parse_flexible(norm: &str) -> Option<ControlCommand> {
         (&["رفرش", "تازه", "refresh", "reload"], Refresh),
         (&["اینتر", "enter"], Enter),
         (&["اسکیپ", "escape"], Escape),
-        (&["پخش", "مکث", "play", "pause"], MediaPlayPause),
+        (&["پخش", "play"], MediaPlay),
+        (&["مکث", "pause"], MediaPause),
     ];
     for (words, command) in verb_map {
         if has(words) && all_known(&[words, &["بگیر", "بزن", "بده", "ش", "it", "this"][..]].concat()) {
@@ -725,8 +736,39 @@ fn parse_correction(norm: &str) -> Option<ControlCommand> {
 
 /// Parses a final utterance. `Some` only when the whole utterance is a
 /// command; anything else returns `None` and is typed as dictation.
+/// «ترجمه کن» alone (translate last dictation), «<متن> ترجمه کن» and
+/// «ترجمه کن <متن>» / "translate <text>".
+fn parse_translate(text: &str, norm: &str) -> Option<ControlCommand> {
+    for trigger in ["ترجمه کن", "ترجمه اش کن", "ترجمهش کن", "translate this", "translate it"] {
+        if norm == trigger {
+            return Some(ControlCommand::TranslateText(String::new()));
+        }
+    }
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let norm_tokens: Vec<String> = tokens.iter().map(|t| normalize(t)).collect();
+    for trigger in ["ترجمه کن", "translate"] {
+        let tw: Vec<&str> = trigger.split_whitespace().collect();
+        if norm_tokens.len() > tw.len() {
+            if norm_tokens[..tw.len()] == tw {
+                return Some(ControlCommand::TranslateText(
+                    tokens[tw.len()..].join(" "),
+                ));
+            }
+            if norm_tokens[norm_tokens.len() - tw.len()..] == tw {
+                return Some(ControlCommand::TranslateText(
+                    tokens[..tokens.len() - tw.len()].join(" "),
+                ));
+            }
+        }
+    }
+    None
+}
+
 pub fn parse_command(text: &str) -> Option<ControlCommand> {
     let norm = normalize(text);
+    if let Some(cmd) = parse_translate(text, &norm) {
+        return Some(cmd);
+    }
     if norm.is_empty() {
         return None;
     }
@@ -1164,7 +1206,17 @@ mod tests {
         assert_eq!(parse_command("اسکرول چپ"), Some(ControlCommand::ScrollLeft));
         assert_eq!(parse_command("اسکرول راست"), Some(ControlCommand::ScrollRight));
         assert_eq!(parse_command("انتهای صفحه"), Some(ControlCommand::ScrollBottom));
-        assert_eq!(parse_command("پخش کن"), Some(ControlCommand::MediaPlayPause));
+        assert_eq!(parse_command("پخش کن"), Some(ControlCommand::MediaPlay));
+        assert_eq!(parse_command("مکث کن"), Some(ControlCommand::MediaPause));
+        assert_eq!(parse_command("pause"), Some(ControlCommand::MediaPause));
+        assert_eq!(
+            parse_command("ترجمه کن"),
+            Some(ControlCommand::TranslateText(String::new()))
+        );
+        assert_eq!(
+            parse_command("سلام دنیا ترجمه کن"),
+            Some(ControlCommand::TranslateText("سلام دنیا".into()))
+        );
         assert_eq!(parse_command("آهنگ بعدی"), Some(ControlCommand::MediaNext));
         assert_eq!(parse_command("اسکرین شات بگیر"), Some(ControlCommand::Screenshot));
         assert_eq!(

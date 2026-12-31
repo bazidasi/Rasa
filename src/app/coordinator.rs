@@ -20,6 +20,7 @@ use crate::control::{
     parse_commands, strip_stop_phrase,
 };
 use crate::hotkey::PlatformKeyboardHook;
+use crate::live::{LiveEvent, LiveHandle};
 use crate::hotkey::state::HotkeyCommand;
 use crate::storage::autostart::sync_autostart;
 use crate::storage::config::UserConfig;
@@ -96,6 +97,7 @@ enum InternalEvent {
         session_id: u64,
         outcome: PasteOutcome,
     },
+    Live(LiveEvent),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -153,6 +155,9 @@ pub(crate) struct AppCoordinator {
     _hook: PlatformKeyboardHook,
 
     asr: AsrWorkerHandle,
+    models: Arc<tinyasr::Models>,
+    low_cpu: bool,
+    live: Option<LiveHandle>,
     updater: UpdateHandle,
     active_audio: Option<AudioCaptureHandle>,
     mic_test_audio: Option<AudioCaptureHandle>,
@@ -175,6 +180,8 @@ pub(crate) struct AppCoordinator {
     continuous_listening: bool,
     /// Last executed command chain, for «دوباره» / «بیشتر».
     last_commands: Vec<ControlCommand>,
+    /// Last dictated (non-command) text, for «ترجمه کن» alone.
+    last_dictated: String,
     /// Last live partial + when it last changed (continuous auto-finalize).
     last_partial: (String, Option<Instant>),
     /// A continuous utterance flush is in flight (capture stays live).
@@ -280,6 +287,8 @@ impl AppCoordinator {
             hk_tx,
         )?;
 
+        let models = engine.models().clone();
+        let low_cpu = engine.cpu_profile().low_cpu;
         let ev_tx_asr = event_tx.clone();
         let asr = AsrWorkerHandle::spawn(
             engine,
@@ -346,6 +355,9 @@ impl AppCoordinator {
             import_cancel: None,
             _hook: hook,
             asr,
+            models,
+            low_cpu,
+            live: None,
             updater,
             active_audio: None,
             mic_test_audio: None,
@@ -358,6 +370,7 @@ impl AppCoordinator {
             box_session: false,
             continuous_listening: false,
             last_commands: Vec::new(),
+            last_dictated: String::new(),
             last_partial: (String::new(), None),
             continuous_flush: false,
             seamless_restart: false,
@@ -520,6 +533,7 @@ impl AppCoordinator {
                 InternalEvent::Settings(sact) => self.on_settings_action(sact),
                 InternalEvent::Import(action) => self.on_import_action(action),
                 InternalEvent::Update(uev) => self.on_update_event(uev),
+                InternalEvent::Live(ev) => self.on_live_event(ev),
                 #[cfg(target_os = "macos")]
                 InternalEvent::Tray(act) => self.on_tray_action(act),
                 InternalEvent::PasteFinished {
@@ -594,6 +608,8 @@ impl AppCoordinator {
             shown_at: Some(Instant::now()),
             scale: self.config.overlay_scale_percent as f32 / 100.0,
             position: self.config.overlay_position,
+            subtitle_original: String::new(),
+            subtitle_translated: String::new(),
         };
         self.overlay.update(self.overlay_model.clone());
         self.error_hide_ticks = 110;
@@ -751,7 +767,7 @@ impl AppCoordinator {
 
     fn show_guide_notice(&mut self) {
         self.session_status = Some(OverlayPhase::Notice(
-            "بگو: کروم رو باز کن | اسکرول کن پایین | برگرد | تب جدید | ارسال رو بزن | شماره ۳ رو بزن | دوباره | جستجو کن … | رسا تمام"
+            "بگو: کروم رو باز کن | اسکرول کن پایین | برگرد | تب جدید | ارسال رو بزن | شماره ۳ رو بزن | پخش کن | مکث کن | ترجمه کن | دوباره | رسا تمام"
                 .into(),
         ));
     }
@@ -858,6 +874,8 @@ impl AppCoordinator {
             shown_at: Some(Instant::now()),
             scale: self.config.overlay_scale_percent as f32 / 100.0,
             position: self.config.overlay_position,
+            subtitle_original: String::new(),
+            subtitle_translated: String::new(),
         };
         if show_overlay {
             self.overlay.update(self.overlay_model.clone());
@@ -1152,6 +1170,9 @@ impl AppCoordinator {
                 } else {
                     None
                 };
+                if commands.is_none() {
+                    self.last_dictated = text.clone();
+                }
                 if let Some(commands) = &commands {
                     if commands.contains(&ControlCommand::StopListening) {
                         self.continuous_listening = false;
@@ -1227,6 +1248,7 @@ impl AppCoordinator {
                 let tx = self.event_tx.clone();
                 let wake = self.wake;
                 let uia = self.config.ui_automation_active();
+                let last_dictated = self.last_dictated.clone();
                 match thread::Builder::new()
                     .name("clipboard-paste".into())
                     .spawn(move || {
@@ -1237,7 +1259,38 @@ impl AppCoordinator {
                                     if i > 0 {
                                         thread::sleep(Duration::from_millis(400));
                                     }
-                                    result = execute_control(cmd, uia);
+                                    result = match cmd {
+                                        ControlCommand::TranslateText(spoken) => {
+                                            let source = if spoken.trim().is_empty() {
+                                                last_dictated.clone()
+                                            } else {
+                                                spoken.clone()
+                                            };
+                                            if source.trim().is_empty() {
+                                                Err("Nothing to translate yet — dictate first".into())
+                                            } else {
+                                                let cancel = AtomicBool::new(false);
+                                                crate::live::translate_text_auto(
+                                                    &source,
+                                                    &cancel,
+                                                    |_, _| {},
+                                                )
+                                                .and_then(|translated| {
+                                                    match paste_text_and_restore(
+                                                        &translated,
+                                                        target,
+                                                    ) {
+                                                        PasteOutcome::PastedRestored
+                                                        | PasteOutcome::EmptySkipped => Ok(()),
+                                                        PasteOutcome::ClipboardLocked(e) => {
+                                                            Err(e)
+                                                        }
+                                                    }
+                                                })
+                                            }
+                                        }
+                                        other => execute_control(other, uia),
+                                    };
                                     if result.is_err() {
                                         break;
                                     }
@@ -1361,9 +1414,80 @@ impl AppCoordinator {
             shown_at: Some(Instant::now()),
             scale: self.config.overlay_scale_percent as f32 / 100.0,
             position: self.config.overlay_position,
+            subtitle_original: String::new(),
+            subtitle_translated: String::new(),
         };
         self.overlay.update(self.overlay_model.clone());
         self.error_hide_ticks = 150;
+    }
+
+    /// Start/stop live transcribe/translate to match config. Translate
+    /// is Advanced-only; transcribe works in both modes.
+    fn sync_live(&mut self) {
+        let want = self.config.live_subtitles_active();
+        let want_translate = self.config.live_translate_active();
+        let running_translate = self.live.as_ref().map(|l| l.translate);
+        if want && running_translate == Some(want_translate) {
+            return;
+        }
+        self.live = None;
+        self.overlay_model.subtitle_original.clear();
+        self.overlay_model.subtitle_translated.clear();
+        if !want {
+            if self.state == DictationState::Idle {
+                self.overlay.hide();
+            }
+            return;
+        }
+        let ev_tx = self.event_tx.clone();
+        let wake = self.wake;
+        self.live = Some(LiveHandle::start(
+            self.models.clone(),
+            self.low_cpu,
+            self.config.language_mode,
+            want_translate,
+            Box::new(move |ev| {
+                let _ = ev_tx.send(InternalEvent::Live(ev));
+                wake.post();
+            }),
+        ));
+    }
+
+    fn on_live_event(&mut self, ev: LiveEvent) {
+        // Dictation owns the pill while capturing.
+        if self.state != DictationState::Idle {
+            return;
+        }
+        match ev {
+            LiveEvent::Subtitle {
+                original,
+                translated,
+            } => {
+                if original.is_empty() && translated.is_empty() {
+                    self.overlay_model.subtitle_original.clear();
+                    self.overlay_model.subtitle_translated.clear();
+                    self.overlay.hide();
+                    return;
+                }
+                self.overlay_model.phase = OverlayPhase::Listening;
+                self.overlay_model.show_live_text = true;
+                self.overlay_model.subtitle_original = original;
+                self.overlay_model.subtitle_translated = translated;
+                self.overlay_model.position =
+                    crate::storage::config::OverlayPosition::BottomCenter;
+                self.overlay.update(self.overlay_model.clone());
+            }
+            LiveEvent::Status(msg) => {
+                self.overlay_model.phase = OverlayPhase::Notice(msg);
+                self.overlay_model.subtitle_original.clear();
+                self.overlay_model.subtitle_translated.clear();
+                self.overlay.update(self.overlay_model.clone());
+            }
+            LiveEvent::Error(msg) => {
+                self.live = None;
+                self.show_status(OverlayPhase::Error(msg));
+            }
+        }
     }
 
     fn on_settings_action(&mut self, action: SettingsAction) {
@@ -1400,6 +1524,7 @@ impl AppCoordinator {
                     self.config.hold_threshold_ms,
                 );
                 self.overlay_model.show_live_text = self.config.show_live_text;
+                self.sync_live();
 
                 self.set_tray_state();
 
@@ -1738,7 +1863,7 @@ mod win32_runner {
     use crate::asr::engine::AsrEngine;
     use crate::asr::worker::AsrWorkerHandle;
     use crate::hotkey::PlatformKeyboardHook;
-    use crate::hotkey::state::HotkeyCommand;
+use crate::hotkey::state::HotkeyCommand;
     use crate::ui::icon::IconState;
     use crate::ui::{
         ImportWindow, OverlayModel, OverlayWindow, SettingsAction, SettingsWindow, TrayController,
@@ -1829,6 +1954,8 @@ mod win32_runner {
             hk_tx,
         )?;
 
+        let models = engine.models().clone();
+        let low_cpu = engine.cpu_profile().low_cpu;
         let ev_tx_asr = event_tx.clone();
         let asr = AsrWorkerHandle::spawn(
             engine,
@@ -1898,6 +2025,9 @@ mod win32_runner {
             import_cancel: None,
             _hook: hook,
             asr,
+            models,
+            low_cpu,
+            live: None,
             updater,
             active_audio: None,
             mic_test_audio: None,
@@ -1910,6 +2040,7 @@ mod win32_runner {
             box_session: false,
             continuous_listening: false,
             last_commands: Vec::new(),
+            last_dictated: String::new(),
             last_partial: (String::new(), None),
             continuous_flush: false,
             seamless_restart: false,

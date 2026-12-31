@@ -45,17 +45,17 @@ The **[tinyasr](https://github.com/dkaraush/tinyasr) (`en-fa`, Zipformer2, 60M p
 
 ## Download and run
 
-- **Setup installer (recommended):** [`rasa-setup-0.1.0.exe`](https://github.com/bazidasi/Rasa/releases/latest/download/rasa-setup-0.1.0.exe) — installs per user into `%LOCALAPPDATA%\Programs\rasa`, **without administrator rights**. It creates a Start Menu shortcut, offers an optional Desktop shortcut and an optional autostart task. Because the build is unsigned, Windows SmartScreen may display a warning: choose **More info → Run anyway**.
+- **Setup installer (recommended):** [`rasa-setup-0.4.5.exe`](https://github.com/bazidasi/Rasa/releases/latest/download/rasa-setup-0.4.5.exe) — installs per user into `%LOCALAPPDATA%\Programs\rasa`, **without administrator rights**. It creates a Start Menu shortcut, offers an optional Desktop shortcut and an optional autostart task. Because the build is unsigned, Windows SmartScreen may display a warning: choose **More info → Run anyway**.
 - **Portable version:** [`rasa.exe`](https://github.com/bazidasi/Rasa/releases/latest/download/rasa.exe) — no installation, no DLL files, just run it. A mirror is available in this repository at [`dist/rasa.exe`](dist/rasa.exe).
 - **macOS:** This fork focuses on Windows. The macOS build can be produced from the source; see [Build from source](#build-from-source).
 
 
-نصب‌کننده‌ی ست‌آپ (توصیه‌شده):   rasa-setup-0.1.0.exe — برای هر کاربر در  بدون دسترسی مدیر، نصب می‌شود.
+نصب‌کننده‌ی ست‌آپ (توصیه‌شده):   rasa-setup-0.4.5.exe — برای هر کاربر در  بدون دسترسی مدیر، نصب می‌شود.
 این برنامه یک میانبر در منوی استارت ایجاد می‌کند، یک میانبر دسکتاپ اختیاری و یک وظیفه‌ی شروع خودکار اختیاری ارائه می‌دهد. از آنجایی که این نسخه امضا نشده است، Windows SmartScreen ممکن است هشداری را نمایش دهد: اطلاعات بیشتر → به هر حال اجرا را انتخاب کنید.
 
 
 برای دانلود، از این لینک استفاده کنید و اولین فایلِ فهرست را دانلود کنید:
-https://github.com/bazidasi/Rasa/releases/latest/download/rasa-setup-0.1.0.exe
+https://github.com/bazidasi/Rasa/releases/latest/download/rasa-setup-0.4.5.exe
 
  
 
@@ -99,6 +99,10 @@ This transcribes an audio file offline to standard output. Supported input inclu
 - **Button-activated session + more commands (0.4.0):** there is no wake-word/always-listening mode — capture starts only from the hotkey, the in-app button, or a bound mouse side button. In Advanced mode a hands-free start (toggle / double-tap Left Ctrl) keeps commands and dictation going until the button is pressed again, Esc, or «رسا تمام» / «رسا ایست». New: «دوباره», back/forward/refresh, tabs, horizontal scroll, media, screenshot, «جستجو کن X», open site/folder, numbered controls («شماره ۳ رو بزن»), chained commands with «و».
 - **Simple / Advanced modes + per-feature switches (0.3.7):** Settings → Features. **Simple** is speech-to-text only. **Advanced** adds voice commands and UI Automation («ارسال رو بزن») after button activation. Every feature — voice commands, UI Automation, spoken punctuation, personal dictionary, English names in Persian sentences, history, live text, sound cues, autostart, update checks — has its own on/off switch.
 - **Named controls via UI Automation (new in 0.3.5, Windows):** say «ارسال رو بزن» or "click send" and Rasa reads the foreground window's accessibility tree, finds the named button (Persian names match English UIs too), invokes it, verifies something changed, and falls back to a physical click when needed. Scrolling uses the real ScrollPattern with the same verify-and-fallback loop. No screenshots, nothing leaves the machine.
+- **Live transcribe (0.4.5):** Settings → Features → **Live transcribe (system audio)**. Rasa listens to what your computer plays (YouTube, games, meetings) via WASAPI loopback and shows live subtitles at the bottom of the screen. Works in Simple mode too. Nothing is recorded to disk or sent anywhere.
+- **Live translate EN→FA (0.4.5, Advanced):** English system audio becomes Persian subtitles, translated offline on your machine (OPUS-MT, Apache-2.0). The first time you turn it on, the translation model downloads once (~372 MB) and is verified by SHA-256; after that it works fully offline.
+- **«ترجمه کن» command (0.4.5):** dictate, then say «ترجمه کن» — the translation is pasted where you are typing. Both directions: Persian speech → English text, English speech → Persian text. You can also speak the text in the same breath: «سلام دنیا ترجمه کن».
+- **Separate play / pause (0.4.5):** «پخش کن» only plays and «مکث کن» only pauses (checked against the real playback state) — no more toggle guessing.
 - **Personal dictionary:** add `"dictionary": [{"from": "رسا", "to": "Rasa"}]` to the config file and names/terms are always written your way.
 - **Customizable pill:** `overlay_scale_percent` (70–150) and `overlay_position` (`Cursor`, `BottomCenter`, `TopCenter`) in the config file.
 - **Low-resource friendly:** decoder threads use `(cores - 1).clamp(1, 4)`, preserving at least one core for the operating system and audio capture. Systems with four or fewer logical cores use a lower-power mode while retaining full beam-4 finalization.

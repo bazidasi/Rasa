@@ -38,6 +38,10 @@ pub struct OverlayModel {
     /// Pill size multiplier (config `overlay_scale_percent` / 100).
     pub scale: f32,
     pub position: crate::storage::config::OverlayPosition,
+    /// Live subtitle mode: original line + Persian translation line,
+    /// wider/taller bottom box.
+    pub subtitle_original: String,
+    pub subtitle_translated: String,
 }
 
 impl Default for OverlayModel {
@@ -53,6 +57,8 @@ impl Default for OverlayModel {
             shown_at: None,
             scale: 1.0,
             position: crate::storage::config::OverlayPosition::Cursor,
+            subtitle_original: String::new(),
+            subtitle_translated: String::new(),
         }
     }
 }

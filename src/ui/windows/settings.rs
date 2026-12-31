@@ -114,6 +114,8 @@ enum ControlId {
     SwitchDictionary,
     SwitchMixedNames,
     SwitchHistory,
+    SwitchLiveTranscribe,
+    SwitchLiveTranslate,
     SwitchLive,
     SwitchSound,
     SwitchAutostart,
@@ -305,6 +307,8 @@ fn hit_test_layout(layout: &SettingsLayout, page: Page, x: f32, y: f32) -> Optio
                 ControlId::SwitchDictionary,
                 ControlId::SwitchMixedNames,
                 ControlId::SwitchHistory,
+                ControlId::SwitchLiveTranscribe,
+                ControlId::SwitchLiveTranslate,
             ];
             for (row, id) in layout.feature_rows.iter().zip(feature_ids) {
                 if row.contains(x, y) {
@@ -353,7 +357,7 @@ const HOME_FOCUS_ORDER: [ControlId; 8] = [
     ControlId::LangSeg(0),
 ];
 
-const SETTINGS_FOCUS_ORDER: [ControlId; 18] = [
+const SETTINGS_FOCUS_ORDER: [ControlId; 20] = [
     ControlId::NavHome,
     ControlId::NavSettings,
     ControlId::MicSelector,
@@ -365,6 +369,8 @@ const SETTINGS_FOCUS_ORDER: [ControlId; 18] = [
     ControlId::SwitchDictionary,
     ControlId::SwitchMixedNames,
     ControlId::SwitchHistory,
+    ControlId::SwitchLiveTranscribe,
+    ControlId::SwitchLiveTranslate,
     ControlId::SwitchLive,
     ControlId::SwitchSound,
     ControlId::SwitchAutostart,
@@ -408,12 +414,12 @@ struct SettingsState {
     pressed: Option<ControlId>,
     focused: Option<ControlId>,
     tracking_mouse: bool,
-    switch_anim: [f32; 10],
+    switch_anim: [f32; 12],
     anim_timer_active: bool,
 }
 
 impl SettingsState {
-    fn switch_targets(&self) -> [f32; 10] {
+    fn switch_targets(&self) -> [f32; 12] {
         [
             if self.config.voice_control_enabled { 1.0 } else { 0.0 },
             if self.config.ui_automation_enabled { 1.0 } else { 0.0 },
@@ -421,6 +427,8 @@ impl SettingsState {
             if self.config.personal_dictionary_enabled { 1.0 } else { 0.0 },
             if self.config.mixed_language_names_enabled { 1.0 } else { 0.0 },
             if self.config.persist_history { 1.0 } else { 0.0 },
+            if self.config.live_transcribe_enabled { 1.0 } else { 0.0 },
+            if self.config.live_translate_enabled { 1.0 } else { 0.0 },
             if self.config.show_live_text { 1.0 } else { 0.0 },
             if self.config.sound_cues { 1.0 } else { 0.0 },
             if self.config.autostart { 1.0 } else { 0.0 },
@@ -526,6 +534,8 @@ impl SettingsWindow {
                 if initial_config.personal_dictionary_enabled { 1.0 } else { 0.0 },
                 if initial_config.mixed_language_names_enabled { 1.0 } else { 0.0 },
                 if initial_config.persist_history { 1.0 } else { 0.0 },
+                if initial_config.live_transcribe_enabled { 1.0 } else { 0.0 },
+                if initial_config.live_translate_enabled { 1.0 } else { 0.0 },
                 if initial_config.show_live_text { 1.0 } else { 0.0 },
                 if initial_config.sound_cues { 1.0 } else { 0.0 },
                 if initial_config.autostart { 1.0 } else { 0.0 },
@@ -945,6 +955,19 @@ fn activate_control(st: &mut SettingsState, id: ControlId) {
             let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
             st.sync_anim_timer(); st.invalidate();
         }
+        ControlId::SwitchLiveTranscribe => {
+            st.config.live_transcribe_enabled = !st.config.live_transcribe_enabled;
+            let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.sync_anim_timer(); st.invalidate();
+        }
+        ControlId::SwitchLiveTranslate => {
+            st.config.live_translate_enabled = !st.config.live_translate_enabled;
+            if st.config.live_translate_enabled {
+                st.config.live_transcribe_enabled = true;
+            }
+            let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.sync_anim_timer(); st.invalidate();
+        }
         ControlId::SwitchLive => {
             st.config.show_live_text = !st.config.show_live_text;
             let _ = st
@@ -1332,6 +1355,8 @@ fn paint_settings(st: &mut SettingsState) {
             "Personal dictionary",
             "English names (FA+EN)",
             "Save history",
+            "Live transcribe (system audio)",
+            "Live translate EN→FA",
         ];
         let feature_ids = [
             ControlId::SwitchVoiceCommands,
@@ -1340,8 +1365,10 @@ fn paint_settings(st: &mut SettingsState) {
             ControlId::SwitchDictionary,
             ControlId::SwitchMixedNames,
             ControlId::SwitchHistory,
+            ControlId::SwitchLiveTranscribe,
+            ControlId::SwitchLiveTranslate,
         ];
-        for i in 0..6 {
+        for i in 0..8 {
             let row = l.feature_rows[i];
             let label_r = RectF {
                 left: row.left,
@@ -1351,7 +1378,7 @@ fn paint_settings(st: &mut SettingsState) {
             };
             // In Simple mode the advanced-only switches are dimmed: their
             // saved state is kept but has no effect until Advanced.
-            let dimmed = !st.config.is_advanced() && i < 2;
+            let dimmed = !st.config.is_advanced() && (i < 2 || i == 7);
             draw_text(
                 rt, feature_labels[i], &res.fmt_body, label_r,
                 if dimmed { p.text_muted } else { p.text_primary },
@@ -1363,15 +1390,6 @@ fn paint_settings(st: &mut SettingsState) {
             );
         }
 
-        // Карточка 3: Система и обновления
-        // No wake-word / always-listening switch exists anymore.
-        draw_text(
-            rt,
-            "Activation: button only",
-            &res.fmt_body,
-            l.feature_rows[6],
-            p.text_muted,
-        );
 
         draw_card(rt, l.card_system, SettingsLayoutMetrics::CARD_RADIUS, &p);
         let sec3 = RectF::xywh(l.card_system.left + 12.0, l.card_system.top + 8.0, 240.0, 16.0);
@@ -1406,7 +1424,7 @@ fn paint_settings(st: &mut SettingsState) {
                 label_r,
                 p.text_primary,
             );
-            draw_switch(rt, l.switches[i], st.switch_anim[i + 6], hovered, focused, &p);
+            draw_switch(rt, l.switches[i], st.switch_anim[i + 8], hovered, focused, &p);
         }
 
         if let Some(div_b) = brush(rt, p.border) {

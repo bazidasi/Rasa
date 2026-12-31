@@ -1,5 +1,21 @@
 # История изменений (Changelog)
 
+## [0.4.5] - 2026-12-31
+
+### Added
+- **Live transcribe:** WASAPI loopback system-audio capture (YouTube,
+  games, meetings) streamed through tinyasr to a bottom subtitle
+  overlay. Own Settings switch; works in Simple and Advanced.
+- **Live translate (Advanced):** English system audio -> Persian
+  subtitles (original above, translation below) with an offline
+  OPUS-MT ONNX int8 model pack downloaded once (~372 MB, SHA-256
+  verified) plus ONNX Runtime; fully offline afterwards.
+- **«ترجمه کن» command:** translate dictated speech (FA->EN or EN->FA,
+  by script) and paste the translation; «<متن> ترجمه کن» in one
+  utterance or «ترجمه کن» alone for the last dictation.
+- **Separate play/pause:** «پخش کن» / «مکث کن» use the Windows media
+  session (GSMTC TryPlay/TryPause) instead of the toggle media key.
+
 ## [0.4.0] - 2026-12-31
 
 ### Changed

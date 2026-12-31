@@ -73,7 +73,7 @@ fn chord(command: &ControlCommand) -> Option<&'static [Key]> {
         ControlCommand::ReopenTab => &[Primary, Shift, Char('t')],
         ControlCommand::ScrollTop => &[Primary, Home],
         ControlCommand::ScrollBottom => &[Primary, End],
-        ControlCommand::MediaPlayPause => &[MediaPlayPause],
+        
         ControlCommand::MediaNext => &[MediaNext],
         ControlCommand::MediaPrev => &[MediaPrev],
         ControlCommand::MediaStop => &[MediaStop],
@@ -194,6 +194,9 @@ pub fn execute_with_options(command: &ControlCommand, ui_automation: bool) -> Re
         }
         ControlCommand::ReplaceText { from, to } => imp::replace_text(from, to),
         ControlCommand::Correction(text) => imp::correction(text),
+        ControlCommand::MediaPlay => imp::media_play(),
+        ControlCommand::MediaPause => imp::media_pause(),
+        ControlCommand::TranslateText(_) => Err("Handled by the coordinator".into()),
         ControlCommand::ShowGuide => Err("Handled by the coordinator".into()),
         ControlCommand::RepeatLast | ControlCommand::StopListening => {
             Err("Handled by the coordinator".into())
@@ -319,6 +322,46 @@ mod imp {
         let mut inputs: Vec<INPUT> = keys.iter().map(|k| key_input(vk(*k), false)).collect();
         inputs.extend(keys.iter().rev().map(|k| key_input(vk(*k), true)));
         send(&inputs)
+    }
+
+    /// Separate play/pause (not a toggle): ask the Windows media
+    /// session (GSMTC) to play or pause; only fall back to the toggle
+    /// media key when no session reports its state.
+    fn media_set(play: bool) -> Result<(), String> {
+        use windows::Media::Control::{
+            GlobalSystemMediaTransportControlsSessionManager as Manager,
+            GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
+        };
+        let session = Manager::RequestAsync()
+            .and_then(|op| op.get())
+            .and_then(|m| m.GetCurrentSession());
+        if let Ok(session) = session {
+            let status = session
+                .GetPlaybackInfo()
+                .and_then(|i| i.PlaybackStatus())
+                .unwrap_or(Status::Closed);
+            if play && status == Status::Playing {
+                return Ok(());
+            }
+            if !play && status != Status::Playing {
+                return Ok(());
+            }
+            let done = if play {
+                session.TryPlayAsync().and_then(|op| op.get())
+            } else {
+                session.TryPauseAsync().and_then(|op| op.get())
+            };
+            if done.unwrap_or(false) {
+                return Ok(());
+            }
+        }
+        send_chord(&[Key::MediaPlayPause])
+    }
+    pub fn media_play() -> Result<(), String> {
+        media_set(true)
+    }
+    pub fn media_pause() -> Result<(), String> {
+        media_set(false)
     }
 
     pub fn scroll(notches: i32, ui_automation: bool) -> Result<(), String> {
@@ -631,6 +674,12 @@ mod imp {
         Ok(())
     }
 
+    pub fn media_play() -> Result<(), String> {
+        send_chord(&[Key::MediaPlayPause])
+    }
+    pub fn media_pause() -> Result<(), String> {
+        send_chord(&[Key::MediaPlayPause])
+    }
     pub fn scroll(notches: i32, _ui_automation: bool) -> Result<(), String> {
         // Arrow keys: works in browsers/editors without scroll-wheel APIs.
         let key = if notches < 0 { Key::Down } else { Key::Up };
@@ -768,6 +817,12 @@ mod imp {
     use super::Key;
 
     pub fn send_chord(_keys: &[Key]) -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn media_play() -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn media_pause() -> Result<(), String> {
         Err("Voice control needs Windows or macOS".into())
     }
     pub fn scroll(_notches: i32, _ui_automation: bool) -> Result<(), String> {

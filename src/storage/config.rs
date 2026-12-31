@@ -113,6 +113,11 @@ pub struct UserConfig {
     pub personal_dictionary_enabled: bool,
     /// Restore English names inside Persian sentences (LocalSend, ...).
     pub mixed_language_names_enabled: bool,
+    /// Live transcribe: system audio -> bottom subtitles.
+    pub live_transcribe_enabled: bool,
+    /// Live translate: English system audio -> Persian subtitles
+    /// (Advanced; implies live transcribe).
+    pub live_translate_enabled: bool,
 }
 
 impl Default for UserConfig {
@@ -140,6 +145,8 @@ impl Default for UserConfig {
             punctuation_commands_enabled: true,
             personal_dictionary_enabled: true,
             mixed_language_names_enabled: true,
+            live_transcribe_enabled: false,
+            live_translate_enabled: false,
         }
     }
 }
@@ -173,6 +180,13 @@ impl UserConfig {
     }
     pub fn ui_automation_active(&self) -> bool {
         self.voice_commands_active() && self.ui_automation_enabled
+    }
+    /// Live subtitles run in both modes; translation is Advanced.
+    pub fn live_subtitles_active(&self) -> bool {
+        self.live_transcribe_enabled || self.live_translate_active()
+    }
+    pub fn live_translate_active(&self) -> bool {
+        self.is_advanced() && self.live_translate_enabled
     }
 
     pub fn load_default_location() -> Self {

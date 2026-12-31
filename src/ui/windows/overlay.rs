@@ -68,6 +68,10 @@ pub struct OverlayModel {
     /// Pill size multiplier (config `overlay_scale_percent` / 100).
     pub scale: f32,
     pub position: crate::storage::config::OverlayPosition,
+    /// Live subtitle mode: original line + Persian translation line,
+    /// wider/taller bottom box.
+    pub subtitle_original: String,
+    pub subtitle_translated: String,
 }
 
 impl Default for OverlayModel {
@@ -83,6 +87,8 @@ impl Default for OverlayModel {
             shown_at: None,
             scale: 1.0,
             position: crate::storage::config::OverlayPosition::Cursor,
+            subtitle_original: String::new(),
+            subtitle_translated: String::new(),
         }
     }
 }
@@ -310,7 +316,11 @@ impl OverlayWindow {
             );
             let compact = !self.model.show_live_text && !status_message;
             let user_scale = self.model.scale.clamp(0.7, 1.5);
-            let (dip_w, dip_h) = if compact {
+            let subtitle = !self.model.subtitle_original.is_empty()
+                || !self.model.subtitle_translated.is_empty();
+            let (dip_w, dip_h) = if subtitle {
+                (760.0_f32 * user_scale, 104.0_f32 * user_scale)
+            } else if compact {
                 (210.0_f32 * user_scale, 48.0_f32 * user_scale)
             } else {
                 (520.0_f32 * user_scale, 74.0_f32 * user_scale)
@@ -604,7 +614,18 @@ impl OverlayWindow {
                         self.model.elapsed_label()
                     );
                     let eco_suffix = if self.model.eco { "  Eco" } else { "" };
-                    let display = match &self.model.phase {
+                    let display = if subtitle {
+                        let orig = tail_chars(&self.model.subtitle_original, 110);
+                        if self.model.subtitle_translated.is_empty() {
+                            orig
+                        } else {
+                            format!(
+                                "{}\n{}",
+                                orig,
+                                tail_chars(&self.model.subtitle_translated, 110)
+                            )
+                        }
+                    } else { match &self.model.phase {
                         OverlayPhase::Error(msg) | OverlayPhase::Notice(msg) => {
                             tail_chars(msg, 120)
                         }
@@ -626,9 +647,9 @@ impl OverlayWindow {
                             format!("{live}\n{listening_status}{eco_suffix}")
                         }
                         _ => tail_chars(&self.model.live_text, 125),
-                    };
+                    } };
 
-                    let is_hint = self.model.live_text.trim().is_empty() && !status_message;
+                    let is_hint = !subtitle && self.model.live_text.trim().is_empty() && !status_message;
                     let fmt = if is_hint {
                         &self.hint_format
                     } else {

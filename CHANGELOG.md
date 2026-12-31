@@ -1,5 +1,23 @@
 # История изменений (Changelog)
 
+## [0.4.0] - 2026-12-31
+
+### Changed
+- Advanced mode is now the headline release line: Simple mode is pure
+  speech-to-text; Advanced adds wake-word listening, instant voice
+  commands and UI Automation named controls («ارسال رو بزن»), each with
+  its own Settings switch. Same offline engine, no account, no network.
+- **Continuous listening:** say «رسا» once and Rasa stays listening —
+  commands and dictation need no wake prefix — until «رسا تمام» or
+  «رسا ایست». Dictated utterances auto-commit after a pause.
+- New commands: «دوباره»/«بیشتر» (repeat last), «برگرد»/«برو جلو»,
+  «رفرش کن», tabs («تب جدید», «تب رو ببند», «تب بعدی/قبلی»),
+  «رسا ایست», scroll left/right/top/bottom, media play/pause/next/prev,
+  «اسکرین شات بگیر», «جستجو کن X» (web search), «سایت یوتیوب رو باز کن»,
+  «پوشه دانلود رو باز کن», numbered controls («کنترل ها رو نشون بده»,
+  «شماره ۳ رو بزن»), and chained commands joined with «و»
+  («کروم رو باز کن و اسکرول کن پایین»).
+
 ## [0.3.7] - 2026-12-31
 
 ### Added

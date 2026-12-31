@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::unbounded;
 use tinyasr_desktop::asr::engine::AsrEngine;
 use tinyasr_desktop::asr::formatting::format_transcript;
+use tinyasr_desktop::asr::postprocess::PostprocessOptions;
 use tinyasr_desktop::asr::worker::{AsrCommand, AsrUiEvent, AsrWorkerHandle};
 use tinyasr_desktop::storage::config::LanguageMode;
 use tinyasr_desktop::storage::recordings::{Recording, RecordingWriter};
@@ -190,6 +191,7 @@ fn embedded_worker_streams_and_finalizes_speech() {
         recording: recording.clone(),
         draft_path: None,
         dictionary: Vec::new(),
+        postprocess: PostprocessOptions::default(),
     });
 
     let started = Instant::now();
@@ -271,6 +273,7 @@ fn concurrent_file_import_and_dictation_do_not_block_each_other() {
         recording: recording.clone(),
         draft_path: None,
         dictionary: Vec::new(),
+        postprocess: PostprocessOptions::default(),
     });
     worker.send(AsrCommand::FinishSession { session_id: 42 });
 
@@ -363,6 +366,7 @@ fn concurrent_file_import_and_dictation_do_not_block_each_other() {
         recording: active_recording,
         draft_path: None,
         dictionary: Vec::new(),
+        postprocess: PostprocessOptions::default(),
     });
     worker.send(AsrCommand::TranscribeFile {
         path: short_wav,

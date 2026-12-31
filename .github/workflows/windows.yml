@@ -119,6 +119,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: rasa-windows-x64
@@ -133,16 +135,34 @@ jobs:
           cd release-assets
           sha256sum rasa.exe rasa-setup-*.exe > SHA256SUMS.txt
           cat SHA256SUMS.txt
+      - name: Build release notes (version notes + commit list)
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          notes="docs/release-notes/${tag}.md"
+          if [ -f "$notes" ]; then
+            cp "$notes" release-body.md
+          else
+            printf '# Rasa %s\n\nOffline Persian dictation (tinyasr en-fa). Portable: `rasa.exe`. Setup: `rasa-setup-*.exe` (per-user, no admin). Unsigned: SmartScreen -> More info -> Run anyway. SHA256 in `SHA256SUMS.txt`.\n' "$tag" > release-body.md
+          fi
+          prev="$(git tag --sort=v:refname | awk -v tag="$tag" '$0 == tag { print prev; exit } { prev = $0 }')"
+          {
+            echo
+            echo "## Commits in ${tag}"
+            if [ -n "$prev" ]; then
+              echo
+              echo "Changes since ${prev}:"
+              echo
+              git log --reverse --pretty=format:'- %h %s' "${prev}..${tag}"
+              echo
+            else
+              git log --reverse --pretty=format:'- %h %s' "${tag}"
+              echo
+            fi
+          } >> release-body.md
+          cat release-body.md
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: "rasa ${{ github.ref_name }}"
-          body: |
-            rasa ${{ github.ref_name }} — offline Persian dictation (tinyasr en-fa).
-            Portable: rasa.exe (no install, no DLL, no network).
-            Setup: rasa-setup-*.exe (per-user, no admin).
-            Hold Right-Ctrl to talk, release to commit. Double-tap Left-Ctrl = hands-free. Ctrl+Win fallback.
-            GPL-3.0-or-later. Source + Cargo.lock in repo. Models: en-fa 60M int4 (YODAS v3 CC-BY-3.0), Silero VAD MIT.
-            SmartScreen: unsigned build → More info → Run anyway.
-            SHA256 in SHA256SUMS.txt.
+          body_path: release-body.md
           files: release-assets/*

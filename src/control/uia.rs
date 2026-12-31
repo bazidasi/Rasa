@@ -19,20 +19,19 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
-    IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern,
-    IUIAutomationScrollPattern, IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern,
-    IUIAutomationTreeWalker, ScrollAmount_LargeDecrement, ScrollAmount_LargeIncrement,
-    ScrollAmount_NoAmount, ScrollAmount_SmallDecrement, ScrollAmount_SmallIncrement,
-    UIA_ExpandCollapsePatternId, UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId,
-    UIA_ScrollPatternId, UIA_SelectionItemPatternId, UIA_TogglePatternId,
+    IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern, IUIAutomationScrollPattern,
+    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationTreeWalker,
+    ScrollAmount_LargeDecrement, ScrollAmount_LargeIncrement, ScrollAmount_NoAmount,
+    ScrollAmount_SmallDecrement, ScrollAmount_SmallIncrement, UIA_ExpandCollapsePatternId,
+    UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId, UIA_ScrollPatternId,
+    UIA_SelectionItemPatternId, UIA_TogglePatternId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
-    MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VK_CONTROL,
+    VK_LWIN, VK_MENU, VK_RETURN, VK_RWIN, VK_SHIFT,
 };
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowRect, SetCursorPos,
-};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect, SetCursorPos};
 
 use super::parse::control_name_score;
 
@@ -80,7 +79,10 @@ fn wait_for_modifiers() {
     }
 }
 
-fn send_mouse(flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS, data: u32) -> Result<(), String> {
+fn send_mouse(
+    flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS,
+    data: u32,
+) -> Result<(), String> {
     let input = INPUT {
         r#type: INPUT_MOUSE,
         Anonymous: INPUT_0 {
@@ -117,12 +119,7 @@ pub fn wheel_at_window_center(notches: i32) -> Result<(), String> {
     let hwnd = foreground()?;
     let mut rect = RECT::default();
     if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok() {
-        let _ = unsafe {
-            SetCursorPos(
-                (rect.left + rect.right) / 2,
-                (rect.top + rect.bottom) / 2,
-            )
-        };
+        let _ = unsafe { SetCursorPos((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2) };
         thread::sleep(Duration::from_millis(40));
     }
     for _ in 0..notches.unsigned_abs() {
@@ -138,6 +135,7 @@ struct Candidate {
     control_type: i32,
     rect: RECT,
     actionable: bool,
+    enabled: bool,
 }
 
 /// Walks the foreground window's control-view tree (bounded), collecting
@@ -147,7 +145,11 @@ fn collect(
     root: &IUIAutomationElement,
     include_unnamed: bool,
 ) -> Vec<Candidate> {
-    let Ok(walker) = (unsafe { automation.ControlViewWalker() }) else {
+    // Raw view: web content (browser chat UIs) hides icon buttons like
+    // Send from the control view; raw view exposes the full DOM tree.
+    let walker = unsafe { automation.RawViewWalker() }
+        .or_else(|_| unsafe { automation.ControlViewWalker() });
+    let Ok(walker) = walker else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -155,7 +157,7 @@ fn collect(
     let mut visited = 0usize;
     while let Some((element, depth)) = stack.pop() {
         visited += 1;
-        if visited > 3000 {
+        if visited > 15000 {
             break;
         }
         if depth > 0 {
@@ -171,7 +173,11 @@ fn collect(
             let automation_id = unsafe { element.CurrentAutomationId() }
                 .map(|b| b.to_string())
                 .unwrap_or_default();
-            if enabled && !offscreen && (include_unnamed || !name.trim().is_empty() || !automation_id.trim().is_empty())
+            // Disabled controls stay candidates: a chat Send button is
+            // disabled until text lands, and filtering it out made
+            // «ارسال رو بزن» find nothing. Scoring penalizes disabled.
+            if !offscreen
+                && (include_unnamed || !name.trim().is_empty() || !automation_id.trim().is_empty())
             {
                 let rect = unsafe { element.CurrentBoundingRectangle() }.unwrap_or_default();
                 let actionable = has_action_pattern(&element);
@@ -181,18 +187,25 @@ fn collect(
                             .map(|t| t.0)
                             .unwrap_or(0),
                         name: if name.trim().is_empty() {
-                            automation_id
+                            if automation_id.trim().is_empty() {
+                                unsafe { element.CurrentHelpText() }
+                                    .map(|b| b.to_string())
+                                    .unwrap_or_default()
+                            } else {
+                                automation_id
+                            }
                         } else {
                             name
                         },
                         element: element.clone(),
                         rect,
                         actionable,
+                        enabled,
                     });
                 }
             }
         }
-        if depth < 14 {
+        if depth < 24 {
             push_children(&walker, &element, depth + 1, &mut stack);
         }
     }
@@ -256,7 +269,9 @@ fn observe(automation: &IUIAutomation, element: &IUIAutomationElement) -> Observ
     Observed {
         foreground: unsafe { GetForegroundWindow() }.0 as isize,
         name: unsafe { element.CurrentName() }.ok().map(|b| b.to_string()),
-        enabled: unsafe { element.CurrentIsEnabled() }.ok().map(|b| b.as_bool()),
+        enabled: unsafe { element.CurrentIsEnabled() }
+            .ok()
+            .map(|b| b.as_bool()),
         offscreen: unsafe { element.CurrentIsOffscreen() }
             .ok()
             .map(|b| b.as_bool()),
@@ -307,15 +322,15 @@ fn invoke_patterns(element: &IUIAutomationElement) -> bool {
         {
             return true;
         }
-        if let Ok(p) = element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
-            UIA_SelectionItemPatternId,
-        ) && p.Select().is_ok()
+        if let Ok(p) = element
+            .GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)
+            && p.Select().is_ok()
         {
             return true;
         }
-        if let Ok(p) = element.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
-            UIA_ExpandCollapsePatternId,
-        ) && p.Expand().is_ok()
+        if let Ok(p) = element
+            .GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
+            && p.Expand().is_ok()
         {
             return true;
         }
@@ -327,6 +342,35 @@ fn invoke_patterns(element: &IUIAutomationElement) -> bool {
         }
     }
     false
+}
+
+fn is_send_name(spoken: &str) -> bool {
+    matches!(
+        spoken.trim(),
+        "ارسال" | "بفرست" | "send" | "submit" | "post"
+    )
+}
+
+/// Enter-key fallback for chat UIs whose Send button UIA cannot reach.
+fn press_enter() -> Result<(), String> {
+    wait_for_modifiers();
+    for flags in [Default::default(), KEYEVENTF_KEYUP] {
+        let input = INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_RETURN,
+                    dwFlags: flags,
+                    ..Default::default()
+                },
+            },
+        };
+        if unsafe { SendInput(&[input], size_of::<INPUT>() as i32) } != 1 {
+            return Err("Windows rejected the Enter key".into());
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+    Ok(())
 }
 
 /// «ارسال رو بزن»: find the named control in the foreground window, invoke
@@ -348,20 +392,46 @@ pub fn click_control(spoken: &str) -> Result<(), String> {
                 return None;
             }
             let role_bonus = match c.control_type {
-                50000 | 50031 => 15, // Button, SplitButton
+                50000 | 50031 => 15,                 // Button, SplitButton
                 50005 | 50011 | 50019 | 50007 => 10, // Hyperlink, MenuItem, TabItem, ListItem
-                50002 | 50013 => 8,  // CheckBox, RadioButton
+                50002 | 50013 => 8,                  // CheckBox, RadioButton
                 _ => 0,
             };
             let area = ((c.rect.right - c.rect.left).max(0) as i64)
                 * ((c.rect.bottom - c.rect.top).max(0) as i64);
             let score = base as i64 + role_bonus + if c.actionable { 10 } else { 0 }
-                - (area / 2_000_000).min(10);
+                - if c.enabled { 0 } else { 20 }
+                - (area / 200_000).min(15);
             Some((score, c))
         })
         .max_by_key(|(score, _)| *score)
-        .map(|(_, c)| c)
-        .ok_or_else(|| format!("دکمه «{spoken}» پیدا نشد"))?;
+        .map(|(_, c)| c);
+    let Some(best) = best else {
+        // No Send button exposed at all (some web chats): Enter sends.
+        if is_send_name(spoken) {
+            return press_enter();
+        }
+        return Err(format!("دکمه «{spoken}» پیدا نشد"));
+    };
+    // Send starts disabled until the dictated text lands; wait briefly
+    // for it to enable instead of clicking a dead button.
+    if !best.enabled {
+        let deadline = Instant::now() + Duration::from_millis(2000);
+        while Instant::now() < deadline
+            && !unsafe { best.element.CurrentIsEnabled() }
+                .map(|b| b.as_bool())
+                .unwrap_or(false)
+        {
+            thread::sleep(Duration::from_millis(100));
+        }
+        if !unsafe { best.element.CurrentIsEnabled() }
+            .map(|b| b.as_bool())
+            .unwrap_or(false)
+            && is_send_name(spoken)
+        {
+            return press_enter();
+        }
+    }
 
     let before = observe(&automation, &best.element);
     if invoke_patterns(&best.element) {
@@ -396,7 +466,12 @@ enum ScrollOutcome {
     Failed,
 }
 
-fn try_scroll_pattern(pattern: &IUIAutomationScrollPattern, down: bool, large: bool, repeats: u32) -> ScrollOutcome {
+fn try_scroll_pattern(
+    pattern: &IUIAutomationScrollPattern,
+    down: bool,
+    large: bool,
+    repeats: u32,
+) -> ScrollOutcome {
     let scrollable = unsafe { pattern.CurrentVerticallyScrollable() }
         .map(|b| b.as_bool())
         .unwrap_or(false);
@@ -426,7 +501,11 @@ fn try_scroll_pattern(pattern: &IUIAutomationScrollPattern, down: bool, large: b
     // Retry once by setting the percent directly.
     if before >= 0.0 {
         let view = unsafe { pattern.CurrentVerticalViewSize() }.unwrap_or(10.0);
-        let step = if large { view.max(10.0) } else { (view / 3.0).max(5.0) };
+        let step = if large {
+            view.max(10.0)
+        } else {
+            (view / 3.0).max(5.0)
+        };
         let target = if down {
             (before + step).min(100.0)
         } else {
@@ -456,10 +535,9 @@ pub fn scroll_uia(notches: i32, large: bool) -> bool {
     let repeats = if large { 1 } else { notches.unsigned_abs() };
 
     // 1) Focused element and its ancestors.
-    if let (Ok(focused), Ok(walker)) = (
-        unsafe { automation.GetFocusedElement() },
-        unsafe { automation.ControlViewWalker() },
-    ) {
+    if let (Ok(focused), Ok(walker)) = (unsafe { automation.GetFocusedElement() }, unsafe {
+        automation.ControlViewWalker()
+    }) {
         let mut current = Some(focused);
         for _ in 0..12 {
             let Some(element) = current else { break };

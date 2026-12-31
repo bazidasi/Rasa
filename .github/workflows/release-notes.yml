@@ -17,12 +17,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Apply release notes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           for f in docs/release-notes/v*.md; do
             tag="$(basename "$f" .md)"
-            echo "Updating $tag from $f"
-            gh release edit "$tag" --notes-file "$f"
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              echo "No release $tag yet; skipping"
+              continue
+            fi
+            cp "$f" /tmp/notes.md
+            if ! grep -q '^## Commits in ' "$f"; then
+              prev="$(git tag --sort=v:refname | awk -v tag="$tag" '$0 == tag { print prev; exit } { prev = $0 }')"
+              {
+                echo
+                echo "## Commits in ${tag}"
+                echo
+                if [ -n "$prev" ] && git rev-parse "$tag" >/dev/null 2>&1; then
+                  echo "Changes since ${prev}:"
+                  echo
+                  git log --reverse --pretty=format:'- %h %s' "${prev}..${tag}"
+                  echo
+                fi
+              } >> /tmp/notes.md
+            fi
+            echo "Updating $tag from $f (+ commit list)"
+            gh release edit "$tag" --notes-file /tmp/notes.md
           done

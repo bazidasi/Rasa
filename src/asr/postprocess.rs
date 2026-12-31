@@ -246,10 +246,47 @@ pub fn apply_mixed_names(text: &str) -> String {
     out.join(" ")
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PostprocessOptions {
+    pub punctuation_commands: bool,
+    pub personal_dictionary: bool,
+    pub mixed_language_names: bool,
+}
+
+impl Default for PostprocessOptions {
+    fn default() -> Self {
+        Self {
+            punctuation_commands: true,
+            personal_dictionary: true,
+            mixed_language_names: true,
+        }
+    }
+}
+
 /// Full final-text pipeline: voice commands, personal dictionary (so a user
 /// rule wins), then built-in English-name restoration for mixed dictation.
+/// Each stage is individually switchable in Settings.
+pub fn postprocess_with_options(
+    text: &str,
+    dictionary: &[DictionaryEntry],
+    options: PostprocessOptions,
+) -> String {
+    let mut out = if options.punctuation_commands {
+        apply_voice_commands(text)
+    } else {
+        text.to_string()
+    };
+    if options.personal_dictionary {
+        out = apply_dictionary(&out, dictionary);
+    }
+    if options.mixed_language_names {
+        out = apply_mixed_names(&out);
+    }
+    out
+}
+
 pub fn postprocess(text: &str, dictionary: &[DictionaryEntry]) -> String {
-    apply_mixed_names(&apply_dictionary(&apply_voice_commands(text), dictionary))
+    postprocess_with_options(text, dictionary, PostprocessOptions::default())
 }
 
 #[cfg(test)]
@@ -322,7 +359,10 @@ mod tests {
             from: "اسم خاص من".into(),
             to: "MyName".into(),
         }];
-        assert_eq!(apply_dictionary("این اسم خاص من هست", &dict), "این MyName هست");
+        assert_eq!(
+            apply_dictionary("این اسم خاص من هست", &dict),
+            "این MyName هست"
+        );
     }
 
     #[test]

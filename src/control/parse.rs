@@ -124,9 +124,21 @@ const KNOWN_APPS: &[(&[&str], &str)] = &[
     (&["تسک منیجر", "task manager"], "taskmanager"),
     // Two-part / compound names: recognizer often splits them or hears the
     // Persian pronunciation («لوکال سنت» for LocalSend).
-    (&["localsend", "local send", "لوکال سند", "لوکال سنت", "لوکال‌ سند"], "localsend"),
+    (
+        &[
+            "localsend",
+            "local send",
+            "لوکال سند",
+            "لوکال سنت",
+            "لوکال‌ سند",
+        ],
+        "localsend",
+    ),
     (&["visual studio", "ویژوال استودیو"], "visualstudio"),
-    (&["microsoft teams", "teams", "مایکروسافت تیمز", "تیمز"], "teams"),
+    (
+        &["microsoft teams", "teams", "مایکروسافت تیمز", "تیمز"],
+        "teams",
+    ),
     (&["google drive", "گوگل درایو"], "googledrive"),
     (&["google docs", "گوگل داکس"], "googledocs"),
     (&["android studio", "اندروید استودیو"], "androidstudio"),
@@ -142,7 +154,10 @@ const KNOWN_APPS: &[(&[&str], &str)] = &[
     (&["photoshop", "فتوشاپ"], "photoshop"),
     (&["illustrator", "ایلاستریتور"], "illustrator"),
     (&["premiere", "پریمیر"], "premiere"),
-    (&["after effects", "افتر افکتس", "افتر افکت"], "aftereffects"),
+    (
+        &["after effects", "افتر افکتس", "افتر افکت"],
+        "aftereffects",
+    ),
     (&["blender", "بلندر"], "blender"),
     (&["steam", "استیم"], "steam"),
     (&["spotify", "اسپاتیفای"], "spotify"),
@@ -373,6 +388,14 @@ pub(crate) fn control_name_score(spoken: &str, candidate: &str) -> Option<u32> {
         return Some(60);
     }
     for (fa, english) in CONTROL_ALIASES {
+        if spoken == *fa
+            && english
+                .iter()
+                .any(|e| candidate.split_whitespace().any(|tok| tok == *e))
+        {
+            // «ارسال» -> "Send message" (chat icon button aria-label).
+            return Some(80);
+        }
         if spoken == *fa && english.iter().any(|e| candidate.contains(e)) {
             return Some(55);
         }
@@ -408,7 +431,15 @@ fn parse_click(norm: &str) -> Option<ControlCommand> {
     .or_else(|| norm.strip_prefix("click "))
     .or_else(|| norm.strip_prefix("press "))?;
     let mut name = name.trim();
-    for prefix in ["روی ", "دکمه ی ", "دکمه ", "گزینه ", "لینک ", "the ", "button "] {
+    for prefix in [
+        "روی ",
+        "دکمه ی ",
+        "دکمه ",
+        "گزینه ",
+        "لینک ",
+        "the ",
+        "button ",
+    ] {
         if let Some(rest) = name.strip_prefix(prefix) {
             name = rest.trim();
         }
@@ -418,7 +449,16 @@ fn parse_click(norm: &str) -> Option<ControlCommand> {
         || words > 4
         || matches!(
             name,
-            "این" | "اون" | "آن" | "اینجا" | "اونجا" | "دکمه" | "همه" | "it" | "this" | "that"
+            "این"
+                | "اون"
+                | "آن"
+                | "اینجا"
+                | "اونجا"
+                | "دکمه"
+                | "همه"
+                | "it"
+                | "this"
+                | "that"
         )
     {
         return None;
@@ -467,7 +507,9 @@ pub fn parse_command(text: &str) -> Option<ControlCommand> {
 
 /// Wake word «رسا» as a whole token anywhere in a partial.
 pub fn contains_wake_word(text: &str) -> bool {
-    normalize(text).split_whitespace().any(|t| t == "رسا" || t == "rasa")
+    normalize(text)
+        .split_whitespace()
+        .any(|t| t == "رسا" || t == "rasa")
 }
 
 /// Stop phrases ending a hands-free / wake-activated session.
@@ -490,7 +532,11 @@ pub fn strip_wake_and_stop(text: &str) -> String {
     let mut kept: Vec<&str> = tokens[start..].to_vec();
     // Trailing stop phrase: «رسا تمام» / «تمام شد» at the very end.
     let norm_tail: Vec<String> = kept.iter().map(|t| normalize(t)).collect();
-    for phrase in [&["رسا", "تمام"][..], &["تمام", "شد"][..], &["رسا", "پایان"][..]] {
+    for phrase in [
+        &["رسا", "تمام"][..],
+        &["تمام", "شد"][..],
+        &["رسا", "پایان"][..],
+    ] {
         if norm_tail.len() >= phrase.len()
             && norm_tail[norm_tail.len() - phrase.len()..]
                 .iter()
@@ -591,10 +637,22 @@ mod tests {
 
     #[test]
     fn scroll_variants_parse() {
-        for phrase in ["اسکرول کن پایین", "اسکرول پایین", "صفحه رو اسکرول کن", "اسکرول"] {
-            assert_eq!(parse_command(phrase), Some(ControlCommand::ScrollDown), "{phrase}");
+        for phrase in [
+            "اسکرول کن پایین",
+            "اسکرول پایین",
+            "صفحه رو اسکرول کن",
+            "اسکرول",
+        ] {
+            assert_eq!(
+                parse_command(phrase),
+                Some(ControlCommand::ScrollDown),
+                "{phrase}"
+            );
         }
-        assert_eq!(parse_command("اسکرول کن بالا"), Some(ControlCommand::ScrollUp));
+        assert_eq!(
+            parse_command("اسکرول کن بالا"),
+            Some(ControlCommand::ScrollUp)
+        );
     }
 
     #[test]
@@ -634,7 +692,8 @@ mod tests {
         assert_eq!(control_name_score("ارسال", "ارسال"), Some(100));
         assert_eq!(control_name_score("ارسال", "Send"), Some(90));
         assert_eq!(control_name_score("send", "ارسال"), Some(90));
-        assert_eq!(control_name_score("ذخیره", "Save changes"), Some(55));
+        assert_eq!(control_name_score("ارسال", "Send message"), Some(80));
+        assert_eq!(control_name_score("ذخیره", "Save changes"), Some(80));
         assert!(control_name_score("ارسال", "Cancel").is_none());
         assert!(
             control_name_score("ارسال", "ارسال").unwrap()

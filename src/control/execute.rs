@@ -114,13 +114,25 @@ fn app_target(canonical: &str) -> (String, String) {
 }
 
 pub fn execute(command: &ControlCommand) -> Result<(), String> {
+    execute_with_options(command, true)
+}
+
+/// `ui_automation` off: named controls refuse, scroll/page use plain
+/// wheel/key fallbacks instead of UI Automation.
+pub fn execute_with_options(command: &ControlCommand, ui_automation: bool) -> Result<(), String> {
     match command {
         ControlCommand::OpenApp(app) => imp::open_app(app),
-        ControlCommand::ClickControl(name) => imp::click_control(name),
-        ControlCommand::ScrollDown => imp::scroll(-3),
-        ControlCommand::ScrollUp => imp::scroll(3),
-        ControlCommand::PageDown => imp::page(true),
-        ControlCommand::PageUp => imp::page(false),
+        ControlCommand::ClickControl(name) => {
+            if ui_automation {
+                imp::click_control(name)
+            } else {
+                Err("UI Automation is off in Settings".into())
+            }
+        }
+        ControlCommand::ScrollDown => imp::scroll(-3, ui_automation),
+        ControlCommand::ScrollUp => imp::scroll(3, ui_automation),
+        ControlCommand::PageDown => imp::page(true, ui_automation),
+        ControlCommand::PageUp => imp::page(false, ui_automation),
         ControlCommand::MinimizeWindow => imp::minimize(),
         ControlCommand::MaximizeWindow => imp::maximize(),
         ControlCommand::DeleteSentence => imp::delete_sentence(),
@@ -140,10 +152,10 @@ mod imp {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-        MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
-        VK_A, VK_BACK, VK_C, VK_CONTROL, VK_D, VK_DOWN, VK_ESCAPE, VK_F, VK_F4, VK_LEFT, VK_LWIN,
-        VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RWIN, VK_S, VK_SHIFT, VK_TAB, VK_UP, VK_V,
-        VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP, VK_X, VK_Z,
+        MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_A, VK_BACK, VK_C, VK_CONTROL,
+        VK_D, VK_DOWN, VK_ESCAPE, VK_F, VK_F4, VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR,
+        VK_RETURN, VK_RWIN, VK_S, VK_SHIFT, VK_TAB, VK_UP, VK_V, VK_VOLUME_DOWN, VK_VOLUME_MUTE,
+        VK_VOLUME_UP, VK_X, VK_Z,
     };
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -233,7 +245,10 @@ mod imp {
         send(&inputs)
     }
 
-    pub fn scroll(notches: i32) -> Result<(), String> {
+    pub fn scroll(notches: i32, ui_automation: bool) -> Result<(), String> {
+        if !ui_automation {
+            return crate::control::uia::wheel_at_window_center(notches);
+        }
         // Stage 1: real ScrollPattern via UI Automation, verified by the
         // scroll percent actually moving; wheel at window center only as
         // the fallback (cursor position no longer decides the target).
@@ -243,7 +258,10 @@ mod imp {
         crate::control::uia::wheel_at_window_center(notches)
     }
 
-    pub fn page(down: bool) -> Result<(), String> {
+    pub fn page(down: bool, ui_automation: bool) -> Result<(), String> {
+        if !ui_automation {
+            return send_chord(&[if down { Key::PageDown } else { Key::PageUp }]);
+        }
         let notches = if down { -1 } else { 1 };
         if crate::control::uia::scroll_uia(notches, true) {
             return Ok(());
@@ -293,24 +311,48 @@ mod imp {
     fn find_start_menu_shortcut(name: &str) -> Option<std::path::PathBuf> {
         // Installed apps (LocalSend etc.) often have no App Paths entry, so
         // ShellExecute("localsend") fails; their Start Menu .lnk works.
-        let want: String = name.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+        let want: String = name
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+            .to_lowercase();
         let mut roots = Vec::new();
         if let Ok(appdata) = std::env::var("APPDATA") {
-            roots.push(std::path::PathBuf::from(appdata).join("Microsoft\\Windows\\Start Menu\\Programs"));
+            roots.push(
+                std::path::PathBuf::from(appdata).join("Microsoft\\Windows\\Start Menu\\Programs"),
+            );
         }
         if let Ok(program_data) = std::env::var("ProgramData") {
-            roots.push(std::path::PathBuf::from(program_data).join("Microsoft\\Windows\\Start Menu\\Programs"));
+            roots.push(
+                std::path::PathBuf::from(program_data)
+                    .join("Microsoft\\Windows\\Start Menu\\Programs"),
+            );
         }
         fn walk(dir: &std::path::Path, want: &str, depth: usize) -> Option<std::path::PathBuf> {
-            if depth > 4 { return None; }
+            if depth > 4 {
+                return None;
+            }
             for entry in std::fs::read_dir(dir).ok()?.flatten() {
                 let path = entry.path();
                 if path.is_dir() {
-                    if let Some(found) = walk(&path, want, depth + 1) { return Some(found); }
-                } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
-                    let stem: String = path.file_stem().unwrap_or_default().to_string_lossy()
-                        .chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
-                    if stem == want || stem.contains(want) { return Some(path); }
+                    if let Some(found) = walk(&path, want, depth + 1) {
+                        return Some(found);
+                    }
+                } else if path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+                {
+                    let stem: String = path
+                        .file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .chars()
+                        .filter(|c| c.is_alphanumeric())
+                        .collect::<String>()
+                        .to_lowercase();
+                    if stem == want || stem.contains(want) {
+                        return Some(path);
+                    }
                 }
             }
             None
@@ -440,7 +482,7 @@ mod imp {
         Ok(())
     }
 
-    pub fn scroll(notches: i32) -> Result<(), String> {
+    pub fn scroll(notches: i32, _ui_automation: bool) -> Result<(), String> {
         // Arrow keys: works in browsers/editors without scroll-wheel APIs.
         let key = if notches < 0 { Key::Down } else { Key::Up };
         for _ in 0..notches.unsigned_abs() * 3 {
@@ -449,7 +491,7 @@ mod imp {
         Ok(())
     }
 
-    pub fn page(down: bool) -> Result<(), String> {
+    pub fn page(down: bool, _ui_automation: bool) -> Result<(), String> {
         send_chord(&[if down { Key::PageDown } else { Key::PageUp }])
     }
 
@@ -522,10 +564,10 @@ mod imp {
     pub fn send_chord(_keys: &[Key]) -> Result<(), String> {
         Err("Voice control needs Windows or macOS".into())
     }
-    pub fn scroll(_notches: i32) -> Result<(), String> {
+    pub fn scroll(_notches: i32, _ui_automation: bool) -> Result<(), String> {
         Err("Voice control needs Windows or macOS".into())
     }
-    pub fn page(_down: bool) -> Result<(), String> {
+    pub fn page(_down: bool, _ui_automation: bool) -> Result<(), String> {
         Err("Voice control needs Windows or macOS".into())
     }
     pub fn click_control(_name: &str) -> Result<(), String> {

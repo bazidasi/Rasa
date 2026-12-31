@@ -16,7 +16,7 @@ use crate::audio::capture::{AudioCaptureHandle, CaptureOutcome};
 use crate::audio::chime;
 use crate::clipboard::paste::{PasteOutcome, WindowTarget, current_target, paste_text_and_restore};
 use crate::control::{
-    contains_wake_word, execute as execute_control, is_stop_phrase, parse_command,
+    contains_wake_word, execute_with_options as execute_control, is_stop_phrase, parse_command,
     strip_wake_and_stop,
 };
 use crate::hotkey::PlatformKeyboardHook;
@@ -182,6 +182,9 @@ pub(crate) struct AppCoordinator {
     session_status: Option<OverlayPhase>,
     overlay_model: OverlayModel,
     error_hide_ticks: u32,
+    /// Last error shown in the pill; identical repeats are suppressed
+    /// for a few minutes so a periodic fault cannot flash the box.
+    last_error_shown: Option<(String, Instant)>,
     /// After a successful paste, keep the Writing pill ~600ms, then hide.
     success_hide_at: Option<Instant>,
     update_status: UpdateStatus,
@@ -254,7 +257,13 @@ impl AppCoordinator {
         let wake = WakeHandle;
 
         let (hk_tx, hk_rx) = unbounded::<HotkeyCommand>();
-        spawn_wake_bridge("hk-bridge", hk_rx, event_tx.clone(), wake, InternalEvent::Hotkey)?;
+        spawn_wake_bridge(
+            "hk-bridge",
+            hk_rx,
+            event_tx.clone(),
+            wake,
+            InternalEvent::Hotkey,
+        )?;
 
         let hook = PlatformKeyboardHook::install(
             config.hotkey.clone(),
@@ -288,7 +297,13 @@ impl AppCoordinator {
         )?;
 
         let (tray_tx, tray_rx) = unbounded::<TrayAction>();
-        spawn_wake_bridge("tray-bridge", tray_rx, event_tx.clone(), wake, InternalEvent::Tray)?;
+        spawn_wake_bridge(
+            "tray-bridge",
+            tray_rx,
+            event_tx.clone(),
+            wake,
+            InternalEvent::Tray,
+        )?;
 
         let mut tray = TrayController::install(tray_tx, wake, mtm)?;
         tray.set_state(IconState::Idle, &config.hotkey.display_label());
@@ -344,6 +359,7 @@ impl AppCoordinator {
             asr_failed: false,
             session_status: None,
             error_hide_ticks: 0,
+            last_error_shown: None,
             success_hide_at: None,
             update_status: UpdateStatus::Idle,
             pending_apply: None,
@@ -408,11 +424,13 @@ impl AppCoordinator {
         // Wake word: keep a hidden listening session while idle; rotate it
         // every 30s so the temp recording stays bounded.
         if self.wake_listening
-            && self.capture_started_at.is_some_and(|t| t.elapsed() >= Duration::from_secs(30))
+            && self
+                .capture_started_at
+                .is_some_and(|t| t.elapsed() >= Duration::from_secs(30))
         {
             self.cancel_dictation();
         } else if self.state == DictationState::Idle
-            && self.config.wake_word_enabled
+            && self.config.wake_listening_active()
             && !self.paused
             && self.mic_test_audio.is_none()
             // Let a success/status pill finish (and hide) before the hidden
@@ -523,7 +541,9 @@ impl AppCoordinator {
             TrayAction::About => {
                 #[cfg(target_os = "windows")]
                 {
-                    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW};
+                    use windows::Win32::UI::WindowsAndMessaging::{
+                        MB_ICONINFORMATION, MB_OK, MessageBoxW,
+                    };
                     use windows::core::PCWSTR;
                     let title: Vec<u16> = "Rasa - About"
                         .encode_utf16()
@@ -605,7 +625,9 @@ impl AppCoordinator {
                 "audio",
                 "Hands-free capture reached the 15 minute limit",
             );
-            self.session_status = Some(OverlayPhase::Notice("15 minutes of recording saved.".into()));
+            self.session_status = Some(OverlayPhase::Notice(
+                "15 minutes of recording saved.".into(),
+            ));
             self.stop_capture(self.original_target(), false);
             chime::play_stop(self.config.sound_cues);
         }
@@ -720,6 +742,11 @@ impl AppCoordinator {
             recording,
             draft_path: self.draft_path.clone(),
             dictionary: self.config.dictionary.clone(),
+            postprocess: crate::asr::postprocess::PostprocessOptions {
+                punctuation_commands: self.config.punctuation_commands_enabled,
+                personal_dictionary: self.config.personal_dictionary_enabled,
+                mixed_language_names: self.config.mixed_language_names_enabled,
+            },
         });
     }
 
@@ -835,6 +862,8 @@ impl AppCoordinator {
             _ => return,
         };
         if self.session_status.is_none()
+            && !self.wake_listening
+            && !cancelled
             && let Some(mut warning) = outcome.warning()
         {
             if self
@@ -933,7 +962,11 @@ impl AppCoordinator {
                 }
                 #[cfg(target_os = "macos")]
                 {
-                    if std::process::Command::new("open").arg(&folder).spawn().is_err() {
+                    if std::process::Command::new("open")
+                        .arg(&folder)
+                        .spawn()
+                        .is_err()
+                    {
                         self.show_status(OverlayPhase::Error(
                             "Could not open recordings folder".into(),
                         ));
@@ -979,7 +1012,7 @@ impl AppCoordinator {
                     // release needed. Two identical consecutive partials
                     // guard against recognizer flicker.
                     if self.state == DictationState::Capturing
-                        && self.config.voice_control_enabled
+                        && self.config.instant_commands_active()
                         && !self.box_session
                     {
                         let stripped = strip_wake_and_stop(&text);
@@ -991,10 +1024,10 @@ impl AppCoordinator {
                             };
                             if count >= 2 {
                                 self.instant_pending = None;
-                                self.session_status =
-                                    Some(OverlayPhase::Notice(label.clone()));
+                                self.session_status = Some(OverlayPhase::Notice(label.clone()));
+                                let uia = self.config.ui_automation_active();
                                 thread::spawn(move || {
-                                    let _ = execute_control(&command);
+                                    let _ = execute_control(&command, uia);
                                 });
                                 self.cancel_dictation();
                                 return;
@@ -1039,9 +1072,8 @@ impl AppCoordinator {
                 }
                 if text.trim().is_empty() {
                     if matches!(self.session_status, Some(OverlayPhase::Notice(_))) {
-                        self.session_status = Some(OverlayPhase::Notice(
-                            "No speech — try again".into(),
-                        ));
+                        self.session_status =
+                            Some(OverlayPhase::Notice("No speech — try again".into()));
                     }
                     if self.box_session {
                         self.settings.set_dictate_status("No speech — try again");
@@ -1078,7 +1110,7 @@ impl AppCoordinator {
                 self.state = DictationState::Pasting;
                 // Voice control (v0.3): a whole utterance that is a command
                 // («کپی کن», «کروم رو باز کن») acts instead of being typed.
-                let command = if self.config.voice_control_enabled {
+                let command = if self.config.voice_commands_active() {
                     parse_command(&text)
                 } else {
                     None
@@ -1089,11 +1121,12 @@ impl AppCoordinator {
                 }
                 let tx = self.event_tx.clone();
                 let wake = self.wake;
+                let uia = self.config.ui_automation_active();
                 match thread::Builder::new()
                     .name("clipboard-paste".into())
                     .spawn(move || {
                         let outcome = match &command {
-                            Some(command) => match execute_control(command) {
+                            Some(command) => match execute_control(command, uia) {
                                 Ok(()) => PasteOutcome::PastedRestored,
                                 Err(error) => PasteOutcome::ClipboardLocked(error),
                             },
@@ -1114,6 +1147,19 @@ impl AppCoordinator {
             }
             AsrUiEvent::Failed { session_id, error } if session_id == self.active_session_id => {
                 self.asr_failed = true;
+                if self.wake_listening {
+                    // Hidden wake session rotates every 30s; its failures
+                    // must never flash an error box at the user.
+                    log_event(
+                        LogLevel::Warn,
+                        "wake",
+                        format!("wake session failed silently: {error}"),
+                    );
+                    if self.active_audio.is_none() {
+                        self.end_session();
+                    }
+                    return;
+                }
                 if self.box_session {
                     self.settings.set_dictate_status(&format!("Error: {error}"));
                 }
@@ -1135,7 +1181,10 @@ impl AppCoordinator {
             return;
         }
         self.join_paste_worker();
-        let pasted_ok = matches!(outcome, PasteOutcome::PastedRestored | PasteOutcome::EmptySkipped);
+        let pasted_ok = matches!(
+            outcome,
+            PasteOutcome::PastedRestored | PasteOutcome::EmptySkipped
+        );
         if let PasteOutcome::ClipboardLocked(error) = outcome {
             log_event(
                 LogLevel::Warn,
@@ -1188,6 +1237,14 @@ impl AppCoordinator {
     }
 
     fn show_status(&mut self, phase: OverlayPhase) {
+        if let OverlayPhase::Error(message) = &phase {
+            if self.last_error_shown.as_ref().is_some_and(|(last, at)| {
+                last == message && at.elapsed() < Duration::from_secs(300)
+            }) {
+                return;
+            }
+            self.last_error_shown = Some((message.clone(), Instant::now()));
+        }
         self.overlay_model = OverlayModel {
             phase,
             level_rms: 0.0,
@@ -1224,6 +1281,9 @@ impl AppCoordinator {
                 let auto_updates_enabled_now =
                     !self.config.auto_check_updates && new_cfg.auto_check_updates;
                 self.config = new_cfg.sanitized();
+                if !self.config.wake_listening_active() && self.wake_listening {
+                    self.cancel_dictation();
+                }
                 self.config.last_update_check_unix_ms =
                     self.config.last_update_check_unix_ms.max(prev_last_check);
                 let _ = self.config.save_default_location();
@@ -1352,9 +1412,8 @@ impl AppCoordinator {
 
     fn start_file_import(&mut self, path: PathBuf) {
         if self.import_cancel.is_some() {
-            self.import.report(
-                "A file is already being processed. Wait for the result or cancel.",
-            );
+            self.import
+                .report("A file is already being processed. Wait for the result or cancel.");
             return;
         }
 
@@ -1649,7 +1708,13 @@ mod win32_runner {
         let wake = WakeHandle(hwnd.0 as isize);
 
         let (hk_tx, hk_rx) = unbounded::<HotkeyCommand>();
-        spawn_wake_bridge("hk-bridge", hk_rx, event_tx.clone(), wake, InternalEvent::Hotkey)?;
+        spawn_wake_bridge(
+            "hk-bridge",
+            hk_rx,
+            event_tx.clone(),
+            wake,
+            InternalEvent::Hotkey,
+        )?;
 
         let hook = PlatformKeyboardHook::install(
             config.hotkey.clone(),
@@ -1748,6 +1813,7 @@ mod win32_runner {
             asr_failed: false,
             session_status: None,
             error_hide_ticks: 0,
+            last_error_shown: None,
             success_hide_at: None,
             update_status: UpdateStatus::Idle,
             pending_apply: None,
@@ -1773,9 +1839,7 @@ mod win32_runner {
                 if mouse_msg == WM_LBUTTONUP {
                     app.settings.show(&app.config);
                 } else if mouse_msg == WM_RBUTTONUP
-                    && let Some(act) = app
-                        .tray
-                        .show_context_menu(app.paused, &app.history.items)
+                    && let Some(act) = app.tray.show_context_menu(app.paused, &app.history.items)
                 {
                     app.on_tray_action(act);
                 }

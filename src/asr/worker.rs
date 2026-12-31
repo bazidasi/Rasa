@@ -10,7 +10,7 @@ use tinyasr::{Event, Models, Options, Session, Word};
 
 use crate::asr::engine::AsrEngine;
 use crate::asr::formatting::{append_words, choose_final_text, compose_with_prefix};
-use crate::asr::postprocess::{DictionaryEntry, postprocess};
+use crate::asr::postprocess::{DictionaryEntry, PostprocessOptions, postprocess_with_options};
 use crate::storage::config::LanguageMode;
 use crate::storage::draft::DraftSession;
 use crate::storage::logger::{LogLevel, log_event};
@@ -29,6 +29,7 @@ pub enum AsrCommand {
         recording: Arc<Recording>,
         draft_path: Option<PathBuf>,
         dictionary: Vec<DictionaryEntry>,
+        postprocess: PostprocessOptions,
     },
     FinishSession {
         session_id: u64,
@@ -70,6 +71,7 @@ enum DictationCommand {
         recording: Arc<Recording>,
         draft_path: Option<PathBuf>,
         dictionary: Vec<DictionaryEntry>,
+        postprocess: PostprocessOptions,
     },
     FinishSession {
         session_id: u64,
@@ -176,6 +178,7 @@ impl AsrWorkerHandle {
                 recording,
                 draft_path,
                 dictionary,
+                postprocess,
             } => {
                 let _ = self.dictation_tx.send(DictationCommand::StartSession {
                     session_id,
@@ -184,6 +187,7 @@ impl AsrWorkerHandle {
                     recording,
                     draft_path,
                     dictionary,
+                    postprocess,
                 });
             }
             AsrCommand::FinishSession { session_id } => {
@@ -237,6 +241,7 @@ struct ActiveSession<'m> {
     reader: RecordingReader,
     language_mode: LanguageMode,
     dictionary: Vec<DictionaryEntry>,
+    postprocess: PostprocessOptions,
     last_partial: String,
 }
 
@@ -467,6 +472,7 @@ fn run_dictation_loop(
                 recording,
                 draft_path,
                 dictionary,
+                postprocess,
             } => {
                 if cancel_flag.load(Ordering::Acquire) {
                     emit(AsrUiEvent::Cancelled { session_id });
@@ -489,6 +495,7 @@ fn run_dictation_loop(
                     reader: RecordingReader::default(),
                     language_mode,
                     dictionary,
+                    postprocess,
                     last_partial: String::new(),
                 });
             }
@@ -526,7 +533,8 @@ fn run_dictation_loop(
                 } else {
                     cur.committed
                 };
-                let final_text = postprocess(&final_text, &cur.dictionary);
+                let final_text =
+                    postprocess_with_options(&final_text, &cur.dictionary, cur.postprocess);
                 let lang = cur
                     .last_lang
                     .or_else(|| Some(cur.session.lang().to_string()));

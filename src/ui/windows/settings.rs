@@ -36,7 +36,7 @@ use super::canvas::{
 use crate::audio::capture::{AudioInputDeviceInfo, list_input_devices};
 use crate::hotkey::binding::{HotkeyBinding, ModifierKey, TriggerMode, VK_ESCAPE, is_modifier_vk};
 use crate::hotkey::win32_hook::Win32KeyboardHook;
-use crate::storage::config::{LanguageMode, UserConfig};
+use crate::storage::config::{AppMode, LanguageMode, UserConfig};
 use crate::ui::theme::{
     CONTROL_RADIUS, SettingsLayoutMetrics, ThemePalette, hotkey_keycaps, language_segment_label,
     smooth_level, trigger_mode_segment_label,
@@ -85,7 +85,7 @@ impl Page {
     const fn height(self) -> f32 {
         match self {
             Page::Home => 356.0,
-            Page::Settings => 412.0,
+            Page::Settings => 596.0,
         }
     }
 }
@@ -107,6 +107,15 @@ enum ControlId {
     LangSeg(usize),
     MicSelector,
     MicTestBtn,
+    AppModeSeg(usize),
+    SwitchWake,
+    SwitchVoiceCommands,
+    SwitchInstant,
+    SwitchUia,
+    SwitchPunctuation,
+    SwitchDictionary,
+    SwitchMixedNames,
+    SwitchHistory,
     SwitchLive,
     SwitchSound,
     SwitchAutostart,
@@ -140,6 +149,10 @@ struct SettingsLayout {
     mic_selector: RectF,
     vu_meter: RectF,
     btn_mic_test: RectF,
+    card_features: RectF,
+    seg_app_mode: RectF,
+    feature_rows: [RectF; 8],
+    feature_switches: [RectF; 8],
     card_system: RectF,
     switch_rows: [RectF; 4],
     switches: [RectF; 4],
@@ -192,29 +205,54 @@ fn compute_settings_layout(_page: Page) -> SettingsLayout {
         vu_meter: RectF::xywh(inner_x + 62.0, 127.0, inner_w - 166.0, 10.0),
         btn_mic_test: RectF::xywh(inner_x + inner_w - 96.0, 120.0, 96.0, 26.0),
 
-        card_system: RectF::xywh(ox + pad, 164.0, cw, 184.0),
+        // Features: Simple (STT only) vs Advanced + one switch per feature,
+        // two columns of four.
+        card_features: RectF::xywh(ox + pad, 164.0, cw, 178.0),
+        seg_app_mode: RectF::xywh(inner_x, 192.0, inner_w, 30.0),
+        feature_rows: [
+            RectF::xywh(inner_x, 230.0, inner_w / 2.0 - 6.0, 25.0),
+            RectF::xywh(inner_x + inner_w / 2.0 + 6.0, 230.0, inner_w / 2.0 - 6.0, 25.0),
+            RectF::xywh(inner_x, 255.0, inner_w / 2.0 - 6.0, 25.0),
+            RectF::xywh(inner_x + inner_w / 2.0 + 6.0, 255.0, inner_w / 2.0 - 6.0, 25.0),
+            RectF::xywh(inner_x, 280.0, inner_w / 2.0 - 6.0, 25.0),
+            RectF::xywh(inner_x + inner_w / 2.0 + 6.0, 280.0, inner_w / 2.0 - 6.0, 25.0),
+            RectF::xywh(inner_x, 305.0, inner_w / 2.0 - 6.0, 25.0),
+            RectF::xywh(inner_x + inner_w / 2.0 + 6.0, 305.0, inner_w / 2.0 - 6.0, 25.0),
+        ],
+        feature_switches: [
+            RectF::xywh(inner_x + inner_w / 2.0 - 44.0, 232.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 232.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w / 2.0 - 44.0, 257.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 257.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w / 2.0 - 44.0, 282.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 282.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w / 2.0 - 44.0, 307.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 307.5, 38.0, 20.0),
+        ],
+
+        card_system: RectF::xywh(ox + pad, 352.0, cw, 184.0),
         switch_rows: [
-            RectF::xywh(inner_x, 194.0, inner_w, 25.0),
-            RectF::xywh(inner_x, 219.0, inner_w, 25.0),
-            RectF::xywh(inner_x, 244.0, inner_w, 25.0),
-            RectF::xywh(inner_x, 269.0, inner_w, 25.0),
+            RectF::xywh(inner_x, 382.0, inner_w, 25.0),
+            RectF::xywh(inner_x, 407.0, inner_w, 25.0),
+            RectF::xywh(inner_x, 432.0, inner_w, 25.0),
+            RectF::xywh(inner_x, 457.0, inner_w, 25.0),
         ],
         switches: [
-            RectF::xywh(inner_x + inner_w - 38.0, 196.5, 38.0, 20.0),
-            RectF::xywh(inner_x + inner_w - 38.0, 221.5, 38.0, 20.0),
-            RectF::xywh(inner_x + inner_w - 38.0, 246.5, 38.0, 20.0),
-            RectF::xywh(inner_x + inner_w - 38.0, 271.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 384.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 409.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 434.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 459.5, 38.0, 20.0),
         ],
-        divider_y: 298.0,
-        update_status: RectF::xywh(inner_x, 303.0, 224.0, 20.0),
-        update_progress: RectF::xywh(inner_x, 321.0, 224.0, 3.5),
-        paths_line: RectF::xywh(inner_x, 327.0, inner_w, 16.0),
-        btn_update: RectF::xywh(inner_x + inner_w - 172.0, 302.0, 90.0, 22.0),
-        btn_release_notes: RectF::xywh(inner_x + inner_w - 78.0, 302.0, 78.0, 22.0),
+        divider_y: 486.0,
+        update_status: RectF::xywh(inner_x, 491.0, 224.0, 20.0),
+        update_progress: RectF::xywh(inner_x, 509.0, 224.0, 3.5),
+        paths_line: RectF::xywh(inner_x, 515.0, inner_w, 16.0),
+        btn_update: RectF::xywh(inner_x + inner_w - 172.0, 490.0, 90.0, 22.0),
+        btn_release_notes: RectF::xywh(inner_x + inner_w - 78.0, 490.0, 78.0, 22.0),
 
-        btn_import: RectF::xywh(ox + pad, 360.0, 168.0, 32.0),
-        btn_exit: RectF::xywh(ox + CONTENT_W - pad - 208.0, 360.0, 92.0, 32.0),
-        btn_minimize: RectF::xywh(ox + CONTENT_W - pad - 108.0, 360.0, 108.0, 32.0),
+        btn_import: RectF::xywh(ox + pad, 548.0, 168.0, 32.0),
+        btn_exit: RectF::xywh(ox + CONTENT_W - pad - 208.0, 548.0, 92.0, 32.0),
+        btn_minimize: RectF::xywh(ox + CONTENT_W - pad - 108.0, 548.0, 108.0, 32.0),
     }
 }
 
@@ -256,6 +294,26 @@ fn hit_test_layout(layout: &SettingsLayout, page: Page, x: f32, y: f32) -> Optio
             }
             if layout.btn_mic_test.contains(x, y) {
                 return Some(ControlId::MicTestBtn);
+            }
+            for (idx, seg) in segmented_rects(layout.seg_app_mode, 2).into_iter().enumerate() {
+                if seg.contains(x, y) {
+                    return Some(ControlId::AppModeSeg(idx));
+                }
+            }
+            let feature_ids = [
+                ControlId::SwitchWake,
+                ControlId::SwitchVoiceCommands,
+                ControlId::SwitchInstant,
+                ControlId::SwitchUia,
+                ControlId::SwitchPunctuation,
+                ControlId::SwitchDictionary,
+                ControlId::SwitchMixedNames,
+                ControlId::SwitchHistory,
+            ];
+            for (row, id) in layout.feature_rows.iter().zip(feature_ids) {
+                if row.contains(x, y) {
+                    return Some(id);
+                }
             }
             let switch_ids = [
                 ControlId::SwitchLive,
@@ -299,11 +357,20 @@ const HOME_FOCUS_ORDER: [ControlId; 8] = [
     ControlId::LangSeg(0),
 ];
 
-const SETTINGS_FOCUS_ORDER: [ControlId; 11] = [
+const SETTINGS_FOCUS_ORDER: [ControlId; 20] = [
     ControlId::NavHome,
     ControlId::NavSettings,
     ControlId::MicSelector,
     ControlId::MicTestBtn,
+    ControlId::AppModeSeg(0),
+    ControlId::SwitchWake,
+    ControlId::SwitchVoiceCommands,
+    ControlId::SwitchInstant,
+    ControlId::SwitchUia,
+    ControlId::SwitchPunctuation,
+    ControlId::SwitchDictionary,
+    ControlId::SwitchMixedNames,
+    ControlId::SwitchHistory,
     ControlId::SwitchLive,
     ControlId::SwitchSound,
     ControlId::SwitchAutostart,
@@ -347,13 +414,21 @@ struct SettingsState {
     pressed: Option<ControlId>,
     focused: Option<ControlId>,
     tracking_mouse: bool,
-    switch_anim: [f32; 4],
+    switch_anim: [f32; 12],
     anim_timer_active: bool,
 }
 
 impl SettingsState {
-    fn switch_targets(&self) -> [f32; 4] {
+    fn switch_targets(&self) -> [f32; 12] {
         [
+            if self.config.wake_word_enabled { 1.0 } else { 0.0 },
+            if self.config.voice_control_enabled { 1.0 } else { 0.0 },
+            if self.config.instant_commands_enabled { 1.0 } else { 0.0 },
+            if self.config.ui_automation_enabled { 1.0 } else { 0.0 },
+            if self.config.punctuation_commands_enabled { 1.0 } else { 0.0 },
+            if self.config.personal_dictionary_enabled { 1.0 } else { 0.0 },
+            if self.config.mixed_language_names_enabled { 1.0 } else { 0.0 },
+            if self.config.persist_history { 1.0 } else { 0.0 },
             if self.config.show_live_text { 1.0 } else { 0.0 },
             if self.config.sound_cues { 1.0 } else { 0.0 },
             if self.config.autostart { 1.0 } else { 0.0 },
@@ -453,6 +528,14 @@ impl SettingsWindow {
             let res = CanvasResources::new()?;
             let palette = ThemePalette::for_mode(detect_windows_theme());
             let switch_anim = [
+                if initial_config.wake_word_enabled { 1.0 } else { 0.0 },
+                if initial_config.voice_control_enabled { 1.0 } else { 0.0 },
+                if initial_config.instant_commands_enabled { 1.0 } else { 0.0 },
+                if initial_config.ui_automation_enabled { 1.0 } else { 0.0 },
+                if initial_config.punctuation_commands_enabled { 1.0 } else { 0.0 },
+                if initial_config.personal_dictionary_enabled { 1.0 } else { 0.0 },
+                if initial_config.mixed_language_names_enabled { 1.0 } else { 0.0 },
+                if initial_config.persist_history { 1.0 } else { 0.0 },
                 if initial_config.show_live_text { 1.0 } else { 0.0 },
                 if initial_config.sound_cues { 1.0 } else { 0.0 },
                 if initial_config.autostart { 1.0 } else { 0.0 },
@@ -831,6 +914,57 @@ fn activate_control(st: &mut SettingsState, id: ControlId) {
             st.sync_anim_timer();
             st.invalidate();
         }
+        ControlId::AppModeSeg(idx) => {
+            if let Some(&mode) = AppMode::all().get(idx)
+                && st.config.app_mode != mode
+            {
+                st.config.app_mode = mode;
+                let _ = st
+                    .action_tx
+                    .send(SettingsAction::ConfigUpdated(st.config.clone()));
+                st.invalidate();
+            }
+        }
+        ControlId::SwitchWake => {
+            st.config.wake_word_enabled = !st.config.wake_word_enabled;
+            let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.sync_anim_timer(); st.invalidate();
+        }
+        ControlId::SwitchVoiceCommands => {
+            st.config.voice_control_enabled = !st.config.voice_control_enabled;
+            let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.sync_anim_timer(); st.invalidate();
+        }
+        ControlId::SwitchInstant => {
+            st.config.instant_commands_enabled = !st.config.instant_commands_enabled;
+            let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.sync_anim_timer(); st.invalidate();
+        }
+        ControlId::SwitchUia => {
+            st.config.ui_automation_enabled = !st.config.ui_automation_enabled;
+            let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.sync_anim_timer(); st.invalidate();
+        }
+        ControlId::SwitchPunctuation => {
+            st.config.punctuation_commands_enabled = !st.config.punctuation_commands_enabled;
+            let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.sync_anim_timer(); st.invalidate();
+        }
+        ControlId::SwitchDictionary => {
+            st.config.personal_dictionary_enabled = !st.config.personal_dictionary_enabled;
+            let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.sync_anim_timer(); st.invalidate();
+        }
+        ControlId::SwitchMixedNames => {
+            st.config.mixed_language_names_enabled = !st.config.mixed_language_names_enabled;
+            let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.sync_anim_timer(); st.invalidate();
+        }
+        ControlId::SwitchHistory => {
+            st.config.persist_history = !st.config.persist_history;
+            let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.sync_anim_timer(); st.invalidate();
+        }
         ControlId::SwitchLive => {
             st.config.show_live_text = !st.config.show_live_text;
             let _ = st
@@ -1197,6 +1331,62 @@ fn paint_settings(st: &mut SettingsState) {
             &p,
         );
 
+        // Features card: mode + per-feature switches.
+        draw_card(rt, l.card_features, SettingsLayoutMetrics::CARD_RADIUS, &p);
+        let secf = RectF::xywh(l.card_features.left + 12.0, l.card_features.top + 8.0, 320.0, 16.0);
+        draw_text(rt, "Features — Simple is speech-to-text only", &res.fmt_section, secf, p.text_secondary);
+        let app_mode_labels = [AppMode::Simple.label_en(), AppMode::Advanced.label_en()];
+        let app_mode_idx = AppMode::all().iter().position(|&m| m == st.config.app_mode).unwrap_or(1);
+        let hovered_app_mode = match st.hovered {
+            Some(ControlId::AppModeSeg(i)) => Some(i),
+            _ => None,
+        };
+        draw_segmented(
+            rt, res, l.seg_app_mode, &app_mode_labels, app_mode_idx, hovered_app_mode,
+            matches!(st.focused, Some(ControlId::AppModeSeg(_))), false, &p,
+        );
+        let feature_labels = [
+            "Listening «رسا»",
+            "Voice commands",
+            "Instant commands",
+            "UI Automation",
+            "Punctuation «ویرگول»",
+            "Personal dictionary",
+            "English names (FA+EN)",
+            "Save history",
+        ];
+        let feature_ids = [
+            ControlId::SwitchWake,
+            ControlId::SwitchVoiceCommands,
+            ControlId::SwitchInstant,
+            ControlId::SwitchUia,
+            ControlId::SwitchPunctuation,
+            ControlId::SwitchDictionary,
+            ControlId::SwitchMixedNames,
+            ControlId::SwitchHistory,
+        ];
+        for i in 0..8 {
+            let row = l.feature_rows[i];
+            let label_r = RectF {
+                left: row.left,
+                top: row.top,
+                right: l.feature_switches[i].left - 8.0,
+                bottom: row.bottom,
+            };
+            // In Simple mode the advanced-only switches are dimmed: their
+            // saved state is kept but has no effect until Advanced.
+            let dimmed = !st.config.is_advanced() && i < 4;
+            draw_text(
+                rt, feature_labels[i], &res.fmt_body, label_r,
+                if dimmed { p.text_muted } else { p.text_primary },
+            );
+            draw_switch(
+                rt, l.feature_switches[i], st.switch_anim[i],
+                st.hovered == Some(feature_ids[i]),
+                st.focused == Some(feature_ids[i]), &p,
+            );
+        }
+
         // Карточка 3: Система и обновления
         draw_card(rt, l.card_system, SettingsLayoutMetrics::CARD_RADIUS, &p);
         let sec3 = RectF::xywh(l.card_system.left + 12.0, l.card_system.top + 8.0, 240.0, 16.0);
@@ -1231,7 +1421,7 @@ fn paint_settings(st: &mut SettingsState) {
                 label_r,
                 p.text_primary,
             );
-            draw_switch(rt, l.switches[i], st.switch_anim[i], hovered, focused, &p);
+            draw_switch(rt, l.switches[i], st.switch_anim[i + 8], hovered, focused, &p);
         }
 
         if let Some(div_b) = brush(rt, p.border) {

@@ -1,7 +1,5 @@
 use std::time::{Duration, Instant};
 
-use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-
 use windows::Win32::Foundation::{
     COLORREF, HMODULE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
@@ -14,8 +12,8 @@ use windows::Win32::Graphics::Direct2D::{
     ID2D1Factory,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
+    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
     DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -321,18 +319,12 @@ impl OverlayWindow {
             let px_w = ((dip_w + SHADOW_PAD * 2.0) * scale).round() as i32;
             let px_h = ((dip_h + SHADOW_PAD * 2.0) * scale).round() as i32;
 
-            // Brief §4: pill near the cursor (+24,-48), clamped to the
-            // foreground monitor's work area (multi-monitor safe).
-            let mut cursor = POINT::default();
-            let _ = GetCursorPos(&mut cursor);
-            let off_x = (24.0 * scale).round() as i32;
+            // Bottom-center of the foreground monitor's work area.
             let off_y = (48.0 * scale).round() as i32;
             let (x, y) = match self.model.position {
-                crate::storage::config::OverlayPosition::Cursor => (
-                    (cursor.x + off_x).clamp(work.left, (work.right - px_w).max(work.left)),
-                    (cursor.y - off_y - px_h).clamp(work.top, (work.bottom - px_h).max(work.top)),
-                ),
-                crate::storage::config::OverlayPosition::BottomCenter => (
+                // Bottom-center of the screen, never on the mouse.
+                crate::storage::config::OverlayPosition::Cursor
+                | crate::storage::config::OverlayPosition::BottomCenter => (
                     work.left + (work.right - work.left - px_w) / 2,
                     work.bottom - px_h - off_y,
                 ),
@@ -389,38 +381,84 @@ impl OverlayWindow {
                 // the layered window emulates acrylic with translucency.)
                 let dark = self.theme == ThemeMode::Dark;
                 let is_error = matches!(self.model.phase, OverlayPhase::Error(_));
-                let bg_color = if is_error && dark {
-                    D2D1_COLOR_F { r: 0.26, g: 0.18, b: 0.05, a: 0.86 }
-                } else if is_error {
-                    D2D1_COLOR_F { r: 1.0, g: 0.96, b: 0.80, a: 0.90 }
-                } else if dark {
+                // Errors keep the neutral acrylic surface — no yellow box.
+                let _ = is_error;
+                let bg_color = if dark {
                     // Acrylic dark: #2C2C2C-ish at 78% over the desktop.
-                    D2D1_COLOR_F { r: 0.17, g: 0.17, b: 0.18, a: 0.78 }
+                    D2D1_COLOR_F {
+                        r: 0.17,
+                        g: 0.17,
+                        b: 0.18,
+                        a: 0.78,
+                    }
                 } else {
                     // Acrylic light: #F9F9F9-ish at 82%.
-                    D2D1_COLOR_F { r: 0.97, g: 0.97, b: 0.98, a: 0.82 }
+                    D2D1_COLOR_F {
+                        r: 0.97,
+                        g: 0.97,
+                        b: 0.98,
+                        a: 0.82,
+                    }
                 };
-                let border_color = if is_error {
-                    D2D1_COLOR_F { r: 0.85, g: 0.60, b: 0.05, a: 0.55 }
-                } else if dark {
-                    D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.14 }
+                let border_color = if dark {
+                    D2D1_COLOR_F {
+                        r: 1.0,
+                        g: 1.0,
+                        b: 1.0,
+                        a: 0.14,
+                    }
                 } else {
-                    D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.10 }
+                    D2D1_COLOR_F {
+                        r: 0.0,
+                        g: 0.0,
+                        b: 0.0,
+                        a: 0.10,
+                    }
                 };
                 let accent = if dark {
-                    D2D1_COLOR_F { r: 0.30, g: 0.76, b: 1.0, a: 0.95 } // #4CC2FF
+                    D2D1_COLOR_F {
+                        r: 0.30,
+                        g: 0.76,
+                        b: 1.0,
+                        a: 0.95,
+                    } // #4CC2FF
                 } else {
-                    D2D1_COLOR_F { r: 0.0, g: 0.40, b: 0.75, a: 0.95 } // #0067C0
+                    D2D1_COLOR_F {
+                        r: 0.0,
+                        g: 0.40,
+                        b: 0.75,
+                        a: 0.95,
+                    } // #0067C0
                 };
                 let text_color = if dark {
-                    D2D1_COLOR_F { r: 0.96, g: 0.96, b: 0.96, a: 1.0 }
+                    D2D1_COLOR_F {
+                        r: 0.96,
+                        g: 0.96,
+                        b: 0.96,
+                        a: 1.0,
+                    }
                 } else {
-                    D2D1_COLOR_F { r: 0.11, g: 0.11, b: 0.11, a: 1.0 }
+                    D2D1_COLOR_F {
+                        r: 0.11,
+                        g: 0.11,
+                        b: 0.11,
+                        a: 1.0,
+                    }
                 };
                 let hint_color = if dark {
-                    D2D1_COLOR_F { r: 0.78, g: 0.78, b: 0.78, a: 0.95 }
+                    D2D1_COLOR_F {
+                        r: 0.78,
+                        g: 0.78,
+                        b: 0.78,
+                        a: 0.95,
+                    }
                 } else {
-                    D2D1_COLOR_F { r: 0.35, g: 0.35, b: 0.35, a: 0.95 }
+                    D2D1_COLOR_F {
+                        r: 0.35,
+                        g: 0.35,
+                        b: 0.35,
+                        a: 0.95,
+                    }
                 };
 
                 if let (
@@ -443,7 +481,12 @@ impl OverlayWindow {
                     // rounded rects feathering out into the pad margin.
                     let shadow_alpha = if dark { 0.030 } else { 0.022 };
                     if let Ok(shadow_brush) = self.dc_target.CreateSolidColorBrush(
-                        &D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: shadow_alpha },
+                        &D2D1_COLOR_F {
+                            r: 0.0,
+                            g: 0.0,
+                            b: 0.0,
+                            a: shadow_alpha,
+                        },
                         None,
                     ) {
                         for i in (1..=10).rev() {

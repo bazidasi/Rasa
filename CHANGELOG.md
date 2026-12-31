@@ -1,5 +1,26 @@
 # История изменений (Changelog)
 
+## [0.3.7] - 2026-12-31
+
+### Added
+- Settings → Features: **Simple** mode (speech-to-text only) vs
+  **Advanced** mode (wake-word listening, voice commands, instant
+  commands, UI Automation), with an individual on/off switch for every
+  feature: listening («رسا»), voice commands, instant commands, UI
+  Automation, spoken punctuation, personal dictionary, English names in
+  Persian sentences, history, live text, sound cues, autostart and
+  update checks. Simple mode keeps the saved switch states but only
+  dictation runs.
+- Release notes now list the commits included in each version.
+
+### Fixed
+- Listening pill sits bottom-center of the screen, not on the mouse.
+- «ارسال رو بزن» finds disabled/icon-only web Send buttons ("Send
+  message"), waits for them to enable, and falls back to Enter.
+- The periodic yellow error box from wake-session rotation is gone:
+  wake failures stay silent, repeated errors are suppressed, and errors
+  keep the neutral acrylic surface.
+
 ## [0.3.6] - 2026-12-31
 
 ### Changed

@@ -1,5 +1,15 @@
 # История изменений (Changelog)
 
+## [0.3.6] - 2026-12-31
+
+### Changed
+- Listening overlay redesigned as a Windows 11 acrylic flyout: translucent
+  tinted surface, 12px rounded corners, neutral 1px stroke (colored border
+  gone), soft layered shadow, Segoe UI Variable semibold hint, system
+  accent waveform, and automatic light/dark following the Windows app
+  theme. (Backdrop blur is emulated with translucency; the layered window
+  cannot use DWM system backdrop.)
+
 ## [0.3.5] - 2026-12-31
 
 ### Added

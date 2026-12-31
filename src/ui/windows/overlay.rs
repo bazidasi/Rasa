@@ -14,7 +14,7 @@ use windows::Win32::Graphics::Direct2D::{
     ID2D1Factory,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_MEDIUM,
+    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
     DWRITE_FONT_WEIGHT_NORMAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
     DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
 };
@@ -35,7 +35,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::PCWSTR;
 
-use crate::ui::theme::OverlayWaveState;
+use crate::ui::theme::{OverlayWaveState, ThemeMode};
+
+/// Transparent margin around the pill that holds the soft Win11 shadow.
+const SHADOW_PAD: f32 = 20.0;
 
 const OVERLAY_CLASS: &str = "TinyASRDesktopOverlayPill";
 const TOPMOST_REFRESH_INTERVAL: Duration = Duration::from_millis(250);
@@ -117,6 +120,8 @@ pub struct OverlayWindow {
     hint_format: IDWriteTextFormat,
     model: OverlayModel,
     wave: OverlayWaveState,
+    theme: ThemeMode,
+    theme_checked: Instant,
     next_topmost_refresh: Option<Instant>,
 }
 
@@ -199,7 +204,7 @@ impl OverlayWindow {
                 .CreateTextFormat(
                     PCWSTR(font_name.as_ptr()),
                     None,
-                    DWRITE_FONT_WEIGHT_MEDIUM,
+                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
                     DWRITE_FONT_STYLE_NORMAL,
                     windows::Win32::Graphics::DirectWrite::DWRITE_FONT_STRETCH_NORMAL,
                     12.5,
@@ -216,6 +221,8 @@ impl OverlayWindow {
                 hint_format,
                 model: OverlayModel::default(),
                 wave: OverlayWaveState::default(),
+                theme: super::canvas::detect_windows_theme(),
+                theme_checked: Instant::now(),
                 next_topmost_refresh: None,
             })
         }
@@ -232,6 +239,10 @@ impl OverlayWindow {
             model.shown_at = Some(Instant::now());
         }
         self.model = model;
+        if self.theme_checked.elapsed() > Duration::from_secs(2) {
+            self.theme = super::canvas::detect_windows_theme();
+            self.theme_checked = Instant::now();
+        }
         self.wave.step(self.model.level_rms);
         if self.render() && self.next_topmost_refresh.is_none() {
             self.raise_topmost(Instant::now());
@@ -307,8 +318,8 @@ impl OverlayWindow {
                 (520.0_f32 * user_scale, 74.0_f32 * user_scale)
             };
 
-            let px_w = (dip_w * scale).round() as i32;
-            let px_h = (dip_h * scale).round() as i32;
+            let px_w = ((dip_w + SHADOW_PAD * 2.0) * scale).round() as i32;
+            let px_h = ((dip_h + SHADOW_PAD * 2.0) * scale).round() as i32;
 
             // Brief §4: pill near the cursor (+24,-48), clamped to the
             // foreground monitor's work area (multi-monitor safe).
@@ -371,45 +382,45 @@ impl OverlayWindow {
                     a: 0.0,
                 }));
 
-                // Fluent 2 dark surface; amber for the no-speech/error toast.
+                // Windows 11 acrylic flyout: translucent tinted surface,
+                // neutral 1px stroke (no colored border), system accent
+                // only on the waveform. Follows the Windows light/dark
+                // app theme. (True backdrop blur needs DirectComposition;
+                // the layered window emulates acrylic with translucency.)
+                let dark = self.theme == ThemeMode::Dark;
                 let is_error = matches!(self.model.phase, OverlayPhase::Error(_));
-                let bg_color = if is_error {
-                    D2D1_COLOR_F {
-                        r: 0.30,
-                        g: 0.19,
-                        b: 0.04,
-                        a: 0.94,
-                    }
+                let bg_color = if is_error && dark {
+                    D2D1_COLOR_F { r: 0.26, g: 0.18, b: 0.05, a: 0.86 }
+                } else if is_error {
+                    D2D1_COLOR_F { r: 1.0, g: 0.96, b: 0.80, a: 0.90 }
+                } else if dark {
+                    // Acrylic dark: #2C2C2C-ish at 78% over the desktop.
+                    D2D1_COLOR_F { r: 0.17, g: 0.17, b: 0.18, a: 0.78 }
                 } else {
-                    D2D1_COLOR_F {
-                        r: 0.16,
-                        g: 0.16,
-                        b: 0.16,
-                        a: 0.94,
-                    }
+                    // Acrylic light: #F9F9F9-ish at 82%.
+                    D2D1_COLOR_F { r: 0.97, g: 0.97, b: 0.98, a: 0.82 }
                 };
-                let border_color = match &self.model.phase {
-                    OverlayPhase::Listening => D2D1_COLOR_F {
-                        r: 0.30,
-                        g: 0.76,
-                        b: 1.0,
-                        a: 0.80,
-                    },
-                    OverlayPhase::Starting | OverlayPhase::Finalizing | OverlayPhase::Notice(_) => {
-                        D2D1_COLOR_F {
-                            r: 0.38,
-                            g: 0.80,
-                            b: 1.0,
-                            a: 0.80,
-                        }
-                    }
-                    OverlayPhase::Error(_) => D2D1_COLOR_F {
-                        r: 0.99,
-                        g: 0.88,
-                        b: 0.0,
-                        a: 0.85,
-                    },
-                    OverlayPhase::Hidden => bg_color,
+                let border_color = if is_error {
+                    D2D1_COLOR_F { r: 0.85, g: 0.60, b: 0.05, a: 0.55 }
+                } else if dark {
+                    D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.14 }
+                } else {
+                    D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.10 }
+                };
+                let accent = if dark {
+                    D2D1_COLOR_F { r: 0.30, g: 0.76, b: 1.0, a: 0.95 } // #4CC2FF
+                } else {
+                    D2D1_COLOR_F { r: 0.0, g: 0.40, b: 0.75, a: 0.95 } // #0067C0
+                };
+                let text_color = if dark {
+                    D2D1_COLOR_F { r: 0.96, g: 0.96, b: 0.96, a: 1.0 }
+                } else {
+                    D2D1_COLOR_F { r: 0.11, g: 0.11, b: 0.11, a: 1.0 }
+                };
+                let hint_color = if dark {
+                    D2D1_COLOR_F { r: 0.78, g: 0.78, b: 0.78, a: 0.95 }
+                } else {
+                    D2D1_COLOR_F { r: 0.35, g: 0.35, b: 0.35, a: 0.95 }
                 };
 
                 if let (
@@ -421,87 +432,88 @@ impl OverlayWindow {
                 ) = (
                     self.dc_target.CreateSolidColorBrush(&bg_color, None),
                     self.dc_target.CreateSolidColorBrush(&border_color, None),
-                    self.dc_target.CreateSolidColorBrush(
-                        &D2D1_COLOR_F {
-                            r: 0.30,
-                            g: 0.76,
-                            b: 1.0,
-                            a: 0.95,
-                        },
-                        None,
-                    ),
-                    self.dc_target.CreateSolidColorBrush(
-                        &D2D1_COLOR_F {
-                            r: 0.96,
-                            g: 0.96,
-                            b: 0.96,
-                            a: 1.0,
-                        },
-                        None,
-                    ),
-                    self.dc_target.CreateSolidColorBrush(
-                        &D2D1_COLOR_F {
-                            r: 0.82,
-                            g: 0.82,
-                            b: 0.82,
-                            a: 0.95,
-                        },
-                        None,
-                    ),
+                    self.dc_target.CreateSolidColorBrush(&accent, None),
+                    self.dc_target.CreateSolidColorBrush(&text_color, None),
+                    self.dc_target.CreateSolidColorBrush(&hint_color, None),
                 ) {
-                    let radius = 8.0_f32.min(dip_h * 0.45);
+                    let ox = SHADOW_PAD;
+                    let oy = SHADOW_PAD;
+                    let radius = 12.0_f32.min(dip_h * 0.45);
+                    // Soft Win11 flyout shadow: stacked translucent
+                    // rounded rects feathering out into the pad margin.
+                    let shadow_alpha = if dark { 0.030 } else { 0.022 };
+                    if let Ok(shadow_brush) = self.dc_target.CreateSolidColorBrush(
+                        &D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: shadow_alpha },
+                        None,
+                    ) {
+                        for i in (1..=10).rev() {
+                            let spread = i as f32 * 1.7;
+                            let shadow = D2D1_ROUNDED_RECT {
+                                rect: D2D_RECT_F {
+                                    left: ox - spread,
+                                    top: oy - spread + i as f32 * 0.8,
+                                    right: ox + dip_w + spread,
+                                    bottom: oy + dip_h + spread + i as f32 * 0.8,
+                                },
+                                radiusX: radius + spread,
+                                radiusY: radius + spread,
+                            };
+                            self.dc_target.FillRoundedRectangle(&shadow, &shadow_brush);
+                        }
+                    }
                     let pill = D2D1_ROUNDED_RECT {
                         rect: D2D_RECT_F {
-                            left: 1.5,
-                            top: 1.5,
-                            right: dip_w - 1.5,
-                            bottom: dip_h - 1.5,
+                            left: ox + 0.5,
+                            top: oy + 0.5,
+                            right: ox + dip_w - 0.5,
+                            bottom: oy + dip_h - 0.5,
                         },
                         radiusX: radius,
                         radiusY: radius,
                     };
                     self.dc_target.FillRoundedRectangle(&pill, &bg_brush);
+                    // Acrylic top-edge luminosity highlight.
                     if let Ok(inner_brush) = self.dc_target.CreateSolidColorBrush(
                         &D2D1_COLOR_F {
                             r: 1.0,
                             g: 1.0,
                             b: 1.0,
-                            a: 0.08,
+                            a: if dark { 0.10 } else { 0.55 },
                         },
                         None,
                     ) {
                         let inner = D2D1_ROUNDED_RECT {
                             rect: D2D_RECT_F {
-                                left: 2.7,
-                                top: 2.7,
-                                right: dip_w - 2.7,
-                                bottom: dip_h - 2.7,
+                                left: ox + 1.5,
+                                top: oy + 1.5,
+                                right: ox + dip_w - 1.5,
+                                bottom: oy + dip_h - 1.5,
                             },
-                            radiusX: (radius - 1.2).max(4.0),
-                            radiusY: (radius - 1.2).max(4.0),
+                            radiusX: (radius - 1.0).max(4.0),
+                            radiusY: (radius - 1.0).max(4.0),
                         };
                         self.dc_target
                             .DrawRoundedRectangle(&inner, &inner_brush, 1.0, None);
                     }
                     self.dc_target
-                        .DrawRoundedRectangle(&pill, &border_brush, 1.3, None);
+                        .DrawRoundedRectangle(&pill, &border_brush, 1.0, None);
 
                     // Плавная волна микрофона слева (7 вертикальных столбиков)
-                    let wave_x0 = 20.0_f32;
-                    let wave_cy = dip_h / 2.0;
+                    let wave_x0 = ox + 18.0_f32;
+                    let wave_cy = oy + dip_h / 2.0;
                     let max_bar_h = dip_h - 24.0;
                     for (idx, &lvl) in self.wave.bars.iter().enumerate() {
                         let bh = (5.0 + max_bar_h * lvl).clamp(5.0, max_bar_h);
-                        let bx = wave_x0 + (idx as f32) * 7.0;
+                        let bx = wave_x0 + (idx as f32) * 6.5;
                         let bar = D2D1_ROUNDED_RECT {
                             rect: D2D_RECT_F {
                                 left: bx,
                                 top: wave_cy - bh / 2.0,
-                                right: bx + 4.0,
+                                right: bx + 3.5,
                                 bottom: wave_cy + bh / 2.0,
                             },
-                            radiusX: 2.0,
-                            radiusY: 2.0,
+                            radiusX: 1.75,
+                            radiusY: 1.75,
                         };
                         self.dc_target.FillRoundedRectangle(&bar, &bar_brush);
                     }
@@ -518,9 +530,9 @@ impl OverlayWindow {
                             },
                             None,
                         ) {
-                            let r_dot = 4.0 + 2.0 * pulse;
-                            let cx = dip_w - 24.0;
-                            let cy = 14.0;
+                            let r_dot = 3.5 + 1.5 * pulse;
+                            let cx = ox + dip_w - 18.0;
+                            let cy = oy + 13.0;
                             let dot = D2D1_ROUNDED_RECT {
                                 rect: D2D_RECT_F {
                                     left: cx - r_dot,
@@ -537,10 +549,10 @@ impl OverlayWindow {
 
                     // Текстовая область справа
                     let text_rect = D2D_RECT_F {
-                        left: 84.0,
-                        top: 8.0,
-                        right: dip_w - 20.0,
-                        bottom: dip_h - 8.0,
+                        left: ox + 78.0,
+                        top: oy + 8.0,
+                        right: ox + dip_w - 20.0,
+                        bottom: oy + dip_h - 8.0,
                     };
 
                     let listening_status = format!(

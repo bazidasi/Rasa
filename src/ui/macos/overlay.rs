@@ -5,10 +5,10 @@ use std::time::{Duration, Instant};
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSFont, NSFontWeightMedium,
-    NSFontWeightRegular, NSForegroundColorAttributeName, NSFontAttributeName, NSPanel,
-    NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSScreen, NSStringDrawing, NSView,
-    NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSFont, NSFontAttributeName,
+    NSFontWeightMedium, NSFontWeightRegular, NSForegroundColorAttributeName,
+    NSMutableParagraphStyle, NSPanel, NSParagraphStyleAttributeName, NSScreen, NSStringDrawing,
+    NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSDictionary, NSObjectProtocol, NSRect, NSString};
@@ -35,6 +35,9 @@ pub struct OverlayModel {
     pub elapsed: Duration,
     pub eco: bool,
     pub shown_at: Option<Instant>,
+    /// Pill size multiplier (config `overlay_scale_percent` / 100).
+    pub scale: f32,
+    pub position: crate::storage::config::OverlayPosition,
 }
 
 impl Default for OverlayModel {
@@ -48,6 +51,8 @@ impl Default for OverlayModel {
             elapsed: Duration::ZERO,
             eco: false,
             shown_at: None,
+            scale: 1.0,
+            position: crate::storage::config::OverlayPosition::Cursor,
         }
     }
 }
@@ -188,7 +193,9 @@ define_class!(
 impl OverlayPillView {
     fn new(state: Rc<RefCell<OverlayRenderState>>, mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(PillViewIvars { state });
-        unsafe { msg_send![super(this), initWithFrame: CGRect::new(CGPoint::ZERO, CGSize::new(520.0, 74.0))] }
+        unsafe {
+            msg_send![super(this), initWithFrame: CGRect::new(CGPoint::ZERO, CGSize::new(520.0, 74.0))]
+        }
     }
 }
 
@@ -274,10 +281,11 @@ impl OverlayWindow {
                 OverlayPhase::Notice(_) | OverlayPhase::Error(_)
             );
             let compact = !st.model.show_live_text && !status_message;
+            let s = st.model.scale.clamp(0.7, 1.5) as f64;
             if compact {
-                (210.0_f64, 48.0_f64)
+                (210.0_f64 * s, 48.0_f64 * s)
             } else {
-                (520.0_f64, 74.0_f64)
+                (520.0_f64 * s, 74.0_f64 * s)
             }
         };
 
@@ -286,8 +294,15 @@ impl OverlayWindow {
             CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(1440.0, 900.0)),
             |s| s.visibleFrame(),
         );
+        let position = self.state.borrow().model.position;
         let x = work.origin.x + (work.size.width - dip_w) / 2.0;
-        let y = work.origin.y + 22.0;
+        let y = match position {
+            crate::storage::config::OverlayPosition::TopCenter => {
+                work.origin.y + work.size.height - dip_h - 22.0
+            }
+            // Cursor and BottomCenter both sit bottom-center on macOS.
+            _ => work.origin.y + 22.0,
+        };
 
         let frame = CGRect::new(CGPoint::new(x, y), CGSize::new(dip_w, dip_h));
         self.panel.setFrame_display(frame, true);

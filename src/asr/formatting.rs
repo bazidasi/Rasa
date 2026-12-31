@@ -35,6 +35,26 @@ pub fn format_transcript(committed: &[Word], open: &[Word], tail: &[Word]) -> St
     out
 }
 
+/// Auto-mode safety net: live partials are decoded in the language the
+/// stream settled on, but the final re-decode can flip a Persian sentence to
+/// garbled Latin. If the final text lost every Arabic-script character the
+/// partial had, the partial (what the user saw and trusted) wins.
+pub fn choose_final_text(final_text: String, last_partial: &str) -> String {
+    fn has_arabic(s: &str) -> bool {
+        s.chars().any(|c| ('\u{0600}'..='\u{06ff}').contains(&c))
+    }
+    let partial = last_partial.trim();
+    if !partial.is_empty()
+        && has_arabic(partial)
+        && !has_arabic(&final_text)
+        && final_text.chars().any(|c| c.is_ascii_alphabetic())
+    {
+        partial.to_string()
+    } else {
+        final_text
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,6 +112,24 @@ mod tests {
         assert_eq!(
             compose_with_prefix(&prefix, has_any, &open, &[]),
             format_transcript(&committed, &open, &[])
+        );
+    }
+
+    #[test]
+    fn auto_final_keeps_persian_partial_over_garbled_latin() {
+        assert_eq!(
+            choose_final_text("salam chetori".into(), "سلام چطوری؟"),
+            "سلام چطوری؟"
+        );
+        // Genuine English dictation: partial is Latin too, final stands.
+        assert_eq!(
+            choose_final_text("hello there.".into(), "hello there"),
+            "hello there."
+        );
+        // Final kept its Persian: it stands even if it differs.
+        assert_eq!(
+            choose_final_text("سلام، چطوری؟".into(), "سلام چطوری"),
+            "سلام، چطوری؟"
         );
     }
 }

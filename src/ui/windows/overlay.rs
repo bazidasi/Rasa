@@ -64,6 +64,9 @@ pub struct OverlayModel {
     pub eco: bool,
     /// When the pill was first shown; drives the 2 Hz pulse + spinner.
     pub shown_at: Option<Instant>,
+    /// Pill size multiplier (config `overlay_scale_percent` / 100).
+    pub scale: f32,
+    pub position: crate::storage::config::OverlayPosition,
 }
 
 impl Default for OverlayModel {
@@ -77,6 +80,8 @@ impl Default for OverlayModel {
             elapsed: Duration::ZERO,
             eco: false,
             shown_at: None,
+            scale: 1.0,
+            position: crate::storage::config::OverlayPosition::Cursor,
         }
     }
 }
@@ -295,10 +300,11 @@ impl OverlayWindow {
                 OverlayPhase::Notice(_) | OverlayPhase::Error(_)
             );
             let compact = !self.model.show_live_text && !status_message;
+            let user_scale = self.model.scale.clamp(0.7, 1.5);
             let (dip_w, dip_h) = if compact {
-                (210.0_f32, 48.0_f32)
+                (210.0_f32 * user_scale, 48.0_f32 * user_scale)
             } else {
-                (520.0_f32, 74.0_f32)
+                (520.0_f32 * user_scale, 74.0_f32 * user_scale)
             };
 
             let px_w = (dip_w * scale).round() as i32;
@@ -310,8 +316,20 @@ impl OverlayWindow {
             let _ = GetCursorPos(&mut cursor);
             let off_x = (24.0 * scale).round() as i32;
             let off_y = (48.0 * scale).round() as i32;
-            let x = (cursor.x + off_x).clamp(work.left, (work.right - px_w).max(work.left));
-            let y = (cursor.y - off_y - px_h).clamp(work.top, (work.bottom - px_h).max(work.top));
+            let (x, y) = match self.model.position {
+                crate::storage::config::OverlayPosition::Cursor => (
+                    (cursor.x + off_x).clamp(work.left, (work.right - px_w).max(work.left)),
+                    (cursor.y - off_y - px_h).clamp(work.top, (work.bottom - px_h).max(work.top)),
+                ),
+                crate::storage::config::OverlayPosition::BottomCenter => (
+                    work.left + (work.right - work.left - px_w) / 2,
+                    work.bottom - px_h - off_y,
+                ),
+                crate::storage::config::OverlayPosition::TopCenter => (
+                    work.left + (work.right - work.left - px_w) / 2,
+                    work.top + off_y,
+                ),
+            };
 
             let screen_dc = GetDC(None);
             let mem_dc = CreateCompatibleDC(Some(screen_dc));

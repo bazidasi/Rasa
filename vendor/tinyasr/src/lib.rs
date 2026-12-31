@@ -177,19 +177,24 @@ impl Models {
 
     /// The full-context pass in the one of `langs` the model is most sure of (mean token log-probability): (tokens,
     /// that language; None if it wrote nothing). `serial_dec`: as `model::Model::full`.
-    fn full(&self, x: &[f32], langs: &[usize], beam: usize, serial_dec: bool) -> (Vec<crate::model::Token>, Option<usize>) {
+    /// `prefer`: the session's current language; it gets `bonus` added to its
+    /// mean log-probability so a re-decode only flips language on clear
+    /// evidence. Without this, the final pass could turn a Persian sentence
+    /// the stream had right into garbled Latin (mean logp favours the
+    /// shorter, wrong decode by a hair).
+    fn full(&self, x: &[f32], langs: &[usize], beam: usize, serial_dec: bool, prefer: usize, bonus: f32) -> (Vec<crate::model::Token>, Option<usize>) {
         if let [l] = langs {
             return (self.asr.full(x, *l, beam, serial_dec), Some(*l));
         }
-        let mut best: Option<(f32, Vec<crate::model::Token>, usize)> = None;
+        let mut cands: Vec<(f32, Vec<crate::model::Token>, usize)> = Vec::new();
         for &l in langs {
             let t = self.asr.full(x, l, beam, serial_dec);
             let sc = if t.is_empty() { -1e9 } else { t.iter().map(|k| k.logp).sum::<f32>() / t.len() as f32 };
-            if best.as_ref().is_none_or(|b| sc > b.0) {
-                best = Some((sc, t, l));
-            }
+            cands.push((sc, t, l));
         }
-        let (_, t, l) = best.unwrap();
+        let scores: Vec<(f32, usize)> = cands.iter().map(|c| (c.0, c.2)).collect();
+        let pick = pick_lang(&scores, prefer, bonus);
+        let (_, t, l) = cands.into_iter().nth(pick).unwrap();
         let l = if t.is_empty() { None } else { Some(l) };
         (t, l)
     }
@@ -199,6 +204,21 @@ impl Models {
     fn eou(&self, turn: &[f32], lang: usize) -> Option<f32> {
         self.asr.full_head(turn, lang).1
     }
+}
+
+/// Index of the winning (score, lang) candidate; `prefer` wins ties and
+/// near-ties within `bonus`.
+pub(crate) fn pick_lang(cands: &[(f32, usize)], prefer: usize, bonus: f32) -> usize {
+    let mut best = 0;
+    let mut best_sc = f32::NEG_INFINITY;
+    for (i, &(sc, l)) in cands.iter().enumerate() {
+        let adj = if l == prefer { sc + bonus } else { sc };
+        if adj > best_sc {
+            best_sc = adj;
+            best = i;
+        }
+    }
+    best
 }
 
 /// Session settings.
@@ -221,5 +241,20 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Options {
         Options { start_lang: String::new(), clock: None, decode_rtf: 0.1, beam: DEFAULT_BEAM, low_cpu: false }
+    }
+}
+
+#[cfg(test)]
+mod pick_lang_tests {
+    use super::pick_lang;
+
+    #[test]
+    fn established_language_survives_near_tie() {
+        // fa=0 established; en=1 scores a hair higher (the Auto bug shape).
+        assert_eq!(pick_lang(&[(-0.40, 0), (-0.30, 1)], 0, 0.35), 0);
+        // Clear evidence still switches.
+        assert_eq!(pick_lang(&[(-0.90, 0), (-0.20, 1)], 0, 0.35), 1);
+        // No bonus: raw best wins.
+        assert_eq!(pick_lang(&[(-0.40, 0), (-0.30, 1)], 0, 0.0), 1);
     }
 }

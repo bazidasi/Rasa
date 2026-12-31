@@ -189,6 +189,7 @@ fn embedded_worker_streams_and_finalizes_speech() {
         cancel_flag: Arc::new(AtomicBool::new(false)),
         recording: recording.clone(),
         draft_path: None,
+        dictionary: Vec::new(),
     });
 
     let started = Instant::now();
@@ -269,6 +270,7 @@ fn concurrent_file_import_and_dictation_do_not_block_each_other() {
         cancel_flag: Arc::new(AtomicBool::new(false)),
         recording: recording.clone(),
         draft_path: None,
+        dictionary: Vec::new(),
     });
     worker.send(AsrCommand::FinishSession { session_id: 42 });
 
@@ -360,6 +362,7 @@ fn concurrent_file_import_and_dictation_do_not_block_each_other() {
         cancel_flag: Arc::new(AtomicBool::new(false)),
         recording: active_recording,
         draft_path: None,
+        dictionary: Vec::new(),
     });
     worker.send(AsrCommand::TranscribeFile {
         path: short_wav,

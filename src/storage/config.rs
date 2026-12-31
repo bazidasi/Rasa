@@ -4,6 +4,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::asr::postprocess::DictionaryEntry;
 use crate::hotkey::binding::{HotkeyBinding, TriggerMode};
 use crate::storage::paths;
 
@@ -46,6 +47,15 @@ impl LanguageMode {
     }
 }
 
+/// Where the dictation pill appears.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OverlayPosition {
+    #[default]
+    Cursor,
+    BottomCenter,
+    TopCenter,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UserConfig {
@@ -62,6 +72,11 @@ pub struct UserConfig {
     pub persist_history: bool,
     pub auto_check_updates: bool,
     pub last_update_check_unix_ms: u64,
+    /// Personal dictionary: heard word -> written word (config-file editable).
+    pub dictionary: Vec<DictionaryEntry>,
+    /// Dictation pill size, percent of the default (70..=150).
+    pub overlay_scale_percent: u32,
+    pub overlay_position: OverlayPosition,
 }
 
 impl Default for UserConfig {
@@ -80,6 +95,9 @@ impl Default for UserConfig {
             persist_history: true,
             auto_check_updates: true,
             last_update_check_unix_ms: 0,
+            dictionary: Vec::new(),
+            overlay_scale_percent: 100,
+            overlay_position: OverlayPosition::Cursor,
         }
     }
 }
@@ -88,6 +106,9 @@ impl UserConfig {
     pub fn sanitized(mut self) -> Self {
         self.version = 1;
         self.hold_threshold_ms = self.hold_threshold_ms.clamp(100, 1000);
+        self.overlay_scale_percent = self.overlay_scale_percent.clamp(70, 150);
+        self.dictionary
+            .retain(|e| !e.from.trim().is_empty() && !e.to.is_empty());
         self.hotkey = self.hotkey.normalized();
         if !self.hotkey.is_valid() {
             self.hotkey = HotkeyBinding::default();
@@ -198,5 +219,22 @@ mod tests {
         assert_eq!(config.last_update_check_unix_ms, 0);
         assert!(config.first_run_completed);
         assert!(!config.sound_cues);
+    }
+
+    #[test]
+    fn dictionary_and_overlay_settings_roundtrip_and_clamp() {
+        let json = r#"{"dictionary":[{"from":"رسا","to":"Rasa"},{"from":"","to":"x"}],
+            "overlay_scale_percent":400,"overlay_position":"BottomCenter"}"#;
+        let config: UserConfig = serde_json::from_str::<UserConfig>(json)
+            .unwrap()
+            .sanitized();
+        assert_eq!(config.dictionary.len(), 1);
+        assert_eq!(config.dictionary[0].to, "Rasa");
+        assert_eq!(config.overlay_scale_percent, 150);
+        assert_eq!(config.overlay_position, OverlayPosition::BottomCenter);
+        let old: UserConfig = serde_json::from_str(r#"{"first_run_completed":true}"#).unwrap();
+        assert!(old.dictionary.is_empty());
+        assert_eq!(old.overlay_scale_percent, 100);
+        assert_eq!(old.overlay_position, OverlayPosition::Cursor);
     }
 }

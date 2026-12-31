@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 use crate::asr::engine::AsrEngine;
+use crate::asr::file::OutputFormat;
 
 /// `--version` / `-V` / `version`: print `dictor-fa <version>` and exit 0
 /// (brief §9 build loop). Checked before single-instance/GUI logic.
@@ -23,7 +24,7 @@ pub fn print_version() {
 pub struct TranscribeArgs {
     pub path: PathBuf,
     pub lang: Option<String>,
-    pub srt: bool,
+    pub format: OutputFormat,
 }
 
 /// Parses `transcribe <file> [--lang <code>] [--srt]`; `None` = not a CLI call.
@@ -33,21 +34,34 @@ pub fn parse_transcribe_args(argv: &[String]) -> Option<Result<TranscribeArgs, S
     }
     let mut path: Option<PathBuf> = None;
     let mut lang: Option<String> = None;
-    let mut srt = false;
+    let mut format = OutputFormat::Txt;
     let rest: Vec<&String> = argv.iter().skip(2).collect();
     let mut i = 0;
     while i < rest.len() {
         match rest[i].as_str() {
             "--srt" => {
-                srt = true;
+                format = OutputFormat::Srt;
+                i += 1;
+            }
+            "--format" => {
+                i += 1;
+                let Some(code) = rest.get(i) else {
+                    return Some(Err(
+                        "transcribe: --format needs a value (txt|srt|vtt|json)".into()
+                    ));
+                };
+                let Some(parsed) = OutputFormat::parse(code) else {
+                    return Some(Err(
+                        "transcribe: --format must be txt, srt, vtt or json".into()
+                    ));
+                };
+                format = parsed;
                 i += 1;
             }
             "--lang" => {
                 i += 1;
                 let Some(code) = rest.get(i) else {
-                    return Some(Err(
-                        "transcribe: --lang needs a value (fa|en|auto)".into(),
-                    ));
+                    return Some(Err("transcribe: --lang needs a value (fa|en|auto)".into()));
                 };
                 lang = Some((*code).clone());
                 i += 1;
@@ -66,7 +80,7 @@ pub fn parse_transcribe_args(argv: &[String]) -> Option<Result<TranscribeArgs, S
     }
     let Some(path) = path else {
         return Some(Err(
-            "usage: dictor-fa transcribe <file> [--lang fa|en|auto] [--srt]".into(),
+            "usage: rasa transcribe <file> [--lang fa|en|auto] [--format txt|srt|vtt|json]".into(),
         ));
     };
     if let Some(l) = lang.as_deref()
@@ -74,7 +88,7 @@ pub fn parse_transcribe_args(argv: &[String]) -> Option<Result<TranscribeArgs, S
     {
         return Some(Err("transcribe: --lang must be fa, en or auto".into()));
     }
-    Some(Ok(TranscribeArgs { path, lang, srt }))
+    Some(Ok(TranscribeArgs { path, lang, format }))
 }
 
 /// Loads the embedded models, transcribes, prints to stdout. Returns exit code.
@@ -90,7 +104,7 @@ pub fn run_transcribe(args: TranscribeArgs) -> i32 {
         engine.models(),
         &args.path,
         args.lang.as_deref(),
-        args.srt,
+        args.format,
         None,
     ) {
         Ok(text) => {
@@ -99,7 +113,7 @@ pub fn run_transcribe(args: TranscribeArgs) -> i32 {
             use std::io::Write;
             let mut out = std::io::stdout().lock();
             let _ = out.write_all(text.as_bytes());
-            if !args.srt && !text.ends_with('\n') {
+            if args.format == OutputFormat::Txt && !text.ends_with('\n') {
                 let _ = out.write_all(b"\n");
             }
             0
@@ -139,22 +153,20 @@ mod tests {
         .expect("valid args");
         assert_eq!(args.path, PathBuf::from("sample.m4a"));
         assert_eq!(args.lang.as_deref(), Some("fa"));
-        assert!(args.srt);
+        assert_eq!(args.format, OutputFormat::Srt);
     }
 
     #[test]
     fn rejects_missing_file_and_bad_lang() {
-        assert!(parse_transcribe_args(&argv(&["dictor", "transcribe"]))
-            .expect("cli call")
-            .is_err());
-        assert!(parse_transcribe_args(&argv(&[
-            "dictor",
-            "transcribe",
-            "a.wav",
-            "--lang",
-            "ru"
-        ]))
-        .expect("cli call")
-        .is_err());
+        assert!(
+            parse_transcribe_args(&argv(&["dictor", "transcribe"]))
+                .expect("cli call")
+                .is_err()
+        );
+        assert!(
+            parse_transcribe_args(&argv(&["dictor", "transcribe", "a.wav", "--lang", "ru"]))
+                .expect("cli call")
+                .is_err()
+        );
     }
 }

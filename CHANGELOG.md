@@ -1,5 +1,19 @@
 # История изменений (Changelog)
 
+## [0.2.0] - 2026-12-31
+
+### Added
+- Persian/English voice commands («ویرگول», «خط جدید», "comma", "new line", ...).
+- Personal dictionary replacements via config (`dictionary`).
+- File transcription export formats: TXT, SRT, VTT, JSON with word timings (CLI `--format`).
+- Customizable dictation pill size/position (`overlay_scale_percent`, `overlay_position`).
+
+### Fixed
+- Auto (FA+EN) mode: the final re-decode could flip a Persian sentence the
+  live partials had right into garbled Latin. Language picking now has
+  hysteresis (stronger on the final pass), and the final text keeps the
+  Persian partial if the re-decode lost the script entirely.
+
 ## [0.3.1] - 2026-12-11
 
 ### Добавлено и улучшено

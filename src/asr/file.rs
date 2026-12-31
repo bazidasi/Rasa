@@ -25,14 +25,36 @@ fn language_mode_for(code: &str) -> LanguageMode {
     }
 }
 
-/// Transcribes `path` and returns committed words with timings (for `--srt`).
-/// `low_cpu`: mirror of the import worker (`Some` reuses its default); `None`
-/// keeps the pre-fork behaviour of the worker's own default.
+/// Output format for file transcription (CLI `--format`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OutputFormat {
+    #[default]
+    Txt,
+    Srt,
+    Vtt,
+    Json,
+}
+
+impl OutputFormat {
+    pub fn parse(code: &str) -> Option<Self> {
+        match code.to_ascii_lowercase().as_str() {
+            "txt" | "text" => Some(Self::Txt),
+            "srt" => Some(Self::Srt),
+            "vtt" => Some(Self::Vtt),
+            "json" => Some(Self::Json),
+            _ => None,
+        }
+    }
+}
+
+/// Transcribes `path` and returns committed words with timings, rendered in
+/// `format`. `low_cpu`: mirror of the import worker (`Some` reuses its
+/// default); `None` keeps the pre-fork behaviour of the worker's own default.
 pub(crate) fn transcribe_with_words(
     models: &Models,
     path: &Path,
     lang: Option<&str>,
-    srt: bool,
+    format: OutputFormat,
     low_cpu: Option<bool>,
 ) -> Result<String, String> {
     let language = lang.map_or(LanguageMode::Auto, language_mode_for);
@@ -43,14 +65,17 @@ pub(crate) fn transcribe_with_words(
     if words_out.is_none() {
         return Err("Recognition cancelled.".into());
     }
-    if srt {
-        Ok(format_srt(&words))
-    } else {
-        let mut text = String::new();
-        let mut has_any = false;
-        append_words(&mut text, &mut has_any, &words);
-        Ok(text)
-    }
+    Ok(match format {
+        OutputFormat::Srt => format_srt(&words),
+        OutputFormat::Vtt => format_vtt(&words),
+        OutputFormat::Json => format_json(&words),
+        OutputFormat::Txt => {
+            let mut text = String::new();
+            let mut has_any = false;
+            append_words(&mut text, &mut has_any, &words);
+            crate::asr::postprocess::apply_voice_commands(&text)
+        }
+    })
 }
 
 fn models_low_cpu_default() -> bool {
@@ -85,6 +110,50 @@ fn format_srt(words: &[Word]) -> String {
     out
 }
 
+fn stamp_vtt(t: f32) -> String {
+    let ms = (t.max(0.0) * 1000.0).round() as u64;
+    format!(
+        "{:02}:{:02}:{:02}.{:03}",
+        ms / 3_600_000,
+        ms / 60_000 % 60,
+        ms / 1_000 % 60,
+        ms % 1_000
+    )
+}
+
+/// Formats committed words as WebVTT cues.
+fn format_vtt(words: &[Word]) -> String {
+    let mut out = String::from("WEBVTT\n\n");
+    for w in words {
+        let end = w.end.max(w.start + 0.04);
+        out.push_str(&format!(
+            "{} --> {}\n{}\n\n",
+            stamp_vtt(w.start),
+            stamp_vtt(end),
+            w.text
+        ));
+    }
+    out
+}
+
+/// Formats committed words as JSON with per-word timings.
+fn format_json(words: &[Word]) -> String {
+    let items: Vec<serde_json::Value> = words
+        .iter()
+        .map(|w| {
+            serde_json::json!({
+                "text": w.text,
+                "start": w.start,
+                "end": w.end.max(w.start + 0.04),
+            })
+        })
+        .collect();
+    let mut text = String::new();
+    let mut has_any = false;
+    append_words(&mut text, &mut has_any, words);
+    serde_json::json!({ "text": text, "words": items }).to_string()
+}
+
 fn transcribe_words(
     models: &Models,
     path: &Path,
@@ -104,9 +173,7 @@ pub(crate) fn transcribe(
     cancel: &AtomicBool,
     progress: impl Fn(u32),
 ) -> Result<Option<String>, String> {
-    transcribe_impl(
-        models, path, language, low_cpu, cancel, progress, None,
-    )
+    transcribe_impl(models, path, language, low_cpu, cancel, progress, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -224,4 +291,31 @@ fn transcribe_impl(
         }
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn w(text: &str, start: f32, end: f32) -> Word {
+        Word {
+            text: text.into(),
+            start,
+            end,
+            join: false,
+        }
+    }
+
+    #[test]
+    fn vtt_and_json_exports_carry_timings() {
+        let words = [w("سلام", 0.0, 0.5), w("دنیا.", 0.5, 1.25)];
+        let vtt = format_vtt(&words);
+        assert!(vtt.starts_with("WEBVTT\n\n00:00:00.000 --> 00:00:00.500\nسلام"));
+        assert!(vtt.contains("00:00:00.500 --> 00:00:01.250\nدنیا."));
+        let json: serde_json::Value = serde_json::from_str(&format_json(&words)).unwrap();
+        assert_eq!(json["text"], "سلام دنیا.");
+        assert_eq!(json["words"][1]["start"], 0.5);
+        assert_eq!(OutputFormat::parse("VTT"), Some(OutputFormat::Vtt));
+        assert_eq!(OutputFormat::parse("docx"), None);
+    }
 }

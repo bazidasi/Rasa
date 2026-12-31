@@ -9,7 +9,8 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
 use tinyasr::{Event, Models, Options, Session, Word};
 
 use crate::asr::engine::AsrEngine;
-use crate::asr::formatting::{append_words, compose_with_prefix};
+use crate::asr::formatting::{append_words, choose_final_text, compose_with_prefix};
+use crate::asr::postprocess::{DictionaryEntry, postprocess};
 use crate::storage::config::LanguageMode;
 use crate::storage::draft::DraftSession;
 use crate::storage::logger::{LogLevel, log_event};
@@ -27,6 +28,7 @@ pub enum AsrCommand {
         cancel_flag: Arc<AtomicBool>,
         recording: Arc<Recording>,
         draft_path: Option<PathBuf>,
+        dictionary: Vec<DictionaryEntry>,
     },
     FinishSession {
         session_id: u64,
@@ -67,6 +69,7 @@ enum DictationCommand {
         cancel_flag: Arc<AtomicBool>,
         recording: Arc<Recording>,
         draft_path: Option<PathBuf>,
+        dictionary: Vec<DictionaryEntry>,
     },
     FinishSession {
         session_id: u64,
@@ -172,6 +175,7 @@ impl AsrWorkerHandle {
                 cancel_flag,
                 recording,
                 draft_path,
+                dictionary,
             } => {
                 let _ = self.dictation_tx.send(DictationCommand::StartSession {
                     session_id,
@@ -179,6 +183,7 @@ impl AsrWorkerHandle {
                     cancel_flag,
                     recording,
                     draft_path,
+                    dictionary,
                 });
             }
             AsrCommand::FinishSession { session_id } => {
@@ -230,6 +235,9 @@ struct ActiveSession<'m> {
     cancel_flag: Arc<AtomicBool>,
     recording: Arc<Recording>,
     reader: RecordingReader,
+    language_mode: LanguageMode,
+    dictionary: Vec<DictionaryEntry>,
+    last_partial: String,
 }
 
 impl<'m> ActiveSession<'m> {
@@ -336,10 +344,8 @@ mod thread_priority {
     #[cfg(target_os = "macos")]
     pub(super) fn prefer_interactive() {
         unsafe {
-            let _ = libc::pthread_set_qos_class_self_np(
-                libc::qos_class_t::QOS_CLASS_USER_INITIATED,
-                0,
-            );
+            let _ =
+                libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0);
         }
     }
 
@@ -349,8 +355,7 @@ mod thread_priority {
     #[cfg(target_os = "macos")]
     pub(super) fn prefer_background() {
         unsafe {
-            let _ =
-                libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
+            let _ = libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
         }
     }
 
@@ -435,10 +440,13 @@ fn run_dictation_loop(
                     continue;
                 }
                 match cur.advance_from_disk() {
-                    Ok(Some(true)) => emit(AsrUiEvent::Partial {
-                        session_id: cur.id,
-                        text: cur.current_text(),
-                    }),
+                    Ok(Some(true)) => {
+                        cur.last_partial = cur.current_text();
+                        emit(AsrUiEvent::Partial {
+                            session_id: cur.id,
+                            text: cur.last_partial.clone(),
+                        });
+                    }
                     Ok(_) => {}
                     Err(error) => {
                         cur.report_read_failure(error, emit.as_ref());
@@ -458,6 +466,7 @@ fn run_dictation_loop(
                 cancel_flag,
                 recording,
                 draft_path,
+                dictionary,
             } => {
                 if cancel_flag.load(Ordering::Acquire) {
                     emit(AsrUiEvent::Cancelled { session_id });
@@ -478,6 +487,9 @@ fn run_dictation_loop(
                     cancel_flag,
                     recording,
                     reader: RecordingReader::default(),
+                    language_mode,
+                    dictionary,
+                    last_partial: String::new(),
                 });
             }
             DictationCommand::FinishSession { session_id } => {
@@ -509,7 +521,12 @@ fn run_dictation_loop(
                 let events = cur.session.finish();
                 cur.apply_events(events);
                 cur.checkpoint_draft(true);
-                let final_text = cur.committed;
+                let final_text = if cur.language_mode == LanguageMode::Auto {
+                    choose_final_text(cur.committed, &cur.last_partial)
+                } else {
+                    cur.committed
+                };
+                let final_text = postprocess(&final_text, &cur.dictionary);
                 let lang = cur
                     .last_lang
                     .or_else(|| Some(cur.session.lang().to_string()));

@@ -514,6 +514,8 @@ impl AppCoordinator {
             elapsed: Duration::ZERO,
             eco: crate::asr::engine::AsrCpuProfile::detect().low_cpu,
             shown_at: Some(Instant::now()),
+            scale: self.config.overlay_scale_percent as f32 / 100.0,
+            position: self.config.overlay_position,
         };
         self.overlay.update(self.overlay_model.clone());
         self.error_hide_ticks = 110;
@@ -648,6 +650,7 @@ impl AppCoordinator {
             cancel_flag,
             recording,
             draft_path: self.draft_path.clone(),
+            dictionary: self.config.dictionary.clone(),
         });
     }
 
@@ -705,6 +708,8 @@ impl AppCoordinator {
             elapsed: Duration::ZERO,
             eco: crate::asr::engine::AsrCpuProfile::detect().low_cpu,
             shown_at: Some(Instant::now()),
+            scale: self.config.overlay_scale_percent as f32 / 100.0,
+            position: self.config.overlay_position,
         };
         self.overlay.update(self.overlay_model.clone());
     }
@@ -1052,6 +1057,8 @@ impl AppCoordinator {
             elapsed: Duration::ZERO,
             eco: false,
             shown_at: Some(Instant::now()),
+            scale: self.config.overlay_scale_percent as f32 / 100.0,
+            position: self.config.overlay_position,
         };
         self.overlay.update(self.overlay_model.clone());
         self.error_hide_ticks = 150;

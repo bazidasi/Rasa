@@ -76,10 +76,10 @@ Holding the key for less than 250 milliseconds is treated as an ordinary Ctrl ta
 ### Command line
 
 ```powershell
-rasa transcribe <file> [--lang fa|en|auto] [--srt]
+rasa transcribe <file> [--lang fa|en|auto] [--format txt|srt|vtt|json]
 ```
 
-This transcribes an audio file offline to standard output. Supported input includes WAV, MP3, M4A, Opus, Ogg Vorbis, FLAC, AIFF, CAF, MP4, and WebM. Use `--srt` for SubRip output with word-level timings. The default recognition language in Settings is **Auto (FA+EN)**.
+This transcribes an audio file offline to standard output. Supported input includes WAV, MP3, M4A, Opus, Ogg Vorbis, FLAC, AIFF, CAF, MP4, and WebM. Use `--format srt|vtt|json` for subtitle/word-timing output (`--srt` still works). The default recognition language in Settings is **Auto (FA+EN)**.
 
 ---
 
@@ -93,7 +93,10 @@ This transcribes an audio file offline to standard output. Supported input inclu
 - **Crash-resistant recordings:** audio is checkpointed to WAV while recording. If a checkpoint or recording write fails, dictation continues and storage falls back to `%TEMP%` where possible.
 - **Independent of the main window:** the global keyboard hook is tied to the application lifetime, not to window visibility. Minimizing Settings to the tray does not pause interception. The tray tooltip shows the active hotkey and armed/paused state.
 - **Per-user single instance:** the mutex and controller window class include a hash of the current user's SID, avoiding collisions with the upstream application or another elevation/session. A second launch focuses the existing instance instead of opening another one.
-- **File transcription:** transcribe supported audio files from the GUI or command line, concurrently with live dictation, with optional SRT output.
+- **File transcription:** transcribe supported audio files from the GUI or command line, concurrently with live dictation, with TXT, SRT, VTT, and JSON (word timings) output.
+- **Persian voice commands:** say «ویرگول», «نقطه», «علامت سوال», «خط جدید» or «پاراگراف جدید» (or "comma", "new line", ...) and Rasa writes the punctuation instead of the words.
+- **Personal dictionary:** add `"dictionary": [{"from": "رسا", "to": "Rasa"}]` to the config file and names/terms are always written your way.
+- **Customizable pill:** `overlay_scale_percent` (70–150) and `overlay_position` (`Cursor`, `BottomCenter`, `TopCenter`) in the config file.
 - **Low-resource friendly:** decoder threads use `(cores - 1).clamp(1, 4)`, preserving at least one core for the operating system and audio capture. Systems with four or fewer logical cores use a lower-power mode while retaining full beam-4 finalization.
 
 ---

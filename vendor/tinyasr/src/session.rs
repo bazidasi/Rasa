@@ -342,7 +342,11 @@ impl<'m> Session<'m> {
         // the search on this thread: other threads sleep through its small steps (fewer cycles, a few ms later);
         // in low_cpu mode, mid-sentence live refreshes use greedy (beam 1), while sentence-end / finish use opt.beam
         let beam = if self.opt.low_cpu && !final_pass { 1 } else { self.opt.beam };
-        let (tk, picked) = self.m.full(&x, &self.langs, beam, true);
+        // Language hysteresis: interim re-decodes may switch on modest
+        // evidence; the final pass must not flip an established language
+        // (the Auto bug: correct Persian partials, garbled Latin final).
+        let bonus = if final_pass { 0.35 } else { 0.15 };
+        let (tk, picked) = self.m.full(&x, &self.langs, beam, true, self.lang, bonus);
         if let Some(l) = picked.filter(|&l| l != self.lang) {
             // the model picked another language: the stream follows
             self.lang = l;

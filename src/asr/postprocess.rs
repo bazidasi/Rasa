@@ -100,34 +100,156 @@ pub fn apply_dictionary(text: &str, dictionary: &[DictionaryEntry]) -> String {
     if dictionary.is_empty() {
         return text.to_string();
     }
-    text.split_whitespace()
-        .map(|token| {
-            let word = core(token);
-            match dictionary
-                .iter()
-                .find(|e| !e.from.is_empty() && word.eq_ignore_ascii_case(e.from.trim()))
-            {
-                Some(entry) => {
-                    // Keep leading/trailing punctuation around the replacement.
-                    let start = token.find(word).unwrap_or(0);
-                    format!(
-                        "{}{}{}",
-                        &token[..start],
-                        entry.to,
-                        &token[start + word.len()..]
-                    )
-                }
-                None => token.to_string(),
-            }
+    // Longest `from` phrase first, so «لوکال سنت» can map to LocalSend.
+    let mut rules: Vec<(Vec<String>, &str)> = dictionary
+        .iter()
+        .filter(|e| !e.from.trim().is_empty())
+        .map(|e| {
+            (
+                e.from.split_whitespace().map(normalize_token).collect(),
+                e.to.as_str(),
+            )
         })
-        .collect::<Vec<_>>()
-        .join(" ")
+        .collect();
+    rules.sort_by_key(|(words, _)| std::cmp::Reverse(words.len()));
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        let matched = rules.iter().find(|(words, _)| {
+            !words.is_empty()
+                && i + words.len() <= tokens.len()
+                && words
+                    .iter()
+                    .enumerate()
+                    .all(|(j, w)| &normalize_token(tokens[i + j]) == w)
+        });
+        if let Some((words, replacement)) = matched {
+            let last = tokens[i + words.len() - 1];
+            let word = core(last);
+            let start = last.find(word).unwrap_or(0);
+            out.push(format!("{}{}", replacement, &last[start + word.len()..]));
+            i += words.len();
+        } else {
+            out.push(tokens[i].to_string());
+            i += 1;
+        }
+    }
+    out.join(" ")
 }
 
-/// Full final-text pipeline: voice commands first, then dictionary, so a
-/// dictionary rule can still fix a name next to spoken punctuation.
+/// English names/terms the recognizer hears inside Persian sentences and
+/// writes as garbled Persian transliteration. Written back in English.
+/// Persian-ized everyday words (تلگرام، اینستاگرام) are deliberately absent.
+const MIXED_NAMES: &[(&[&str], &str)] = &[
+    (&["لوکال", "سنت"], "LocalSend"),
+    (&["لوکال", "سند"], "LocalSend"),
+    (&["لوکالسند"], "LocalSend"),
+    (&["چت", "جی", "پی", "تی"], "ChatGPT"),
+    (&["چتجیپیتی"], "ChatGPT"),
+    (&["گیت", "هاب"], "GitHub"),
+    (&["گیتهاب"], "GitHub"),
+    (&["وی", "اس", "کد"], "VS Code"),
+    (&["ویژوال", "استودیو"], "Visual Studio"),
+    (&["اندروید", "استودیو"], "Android Studio"),
+    (&["مایکروسافت"], "Microsoft"),
+    (&["گوگل"], "Google"),
+    (&["اپل"], "Apple"),
+    (&["ویندوز"], "Windows"),
+    (&["لینوکس"], "Linux"),
+    (&["اندروید"], "Android"),
+    (&["کروم"], "Chrome"),
+    (&["فایرفاکس"], "Firefox"),
+    (&["یوتیوب"], "YouTube"),
+    (&["توییتر"], "Twitter"),
+    (&["لینکدین"], "LinkedIn"),
+    (&["دیسکورد"], "Discord"),
+    (&["اسپاتیفای"], "Spotify"),
+    (&["نتفلیکس"], "Netflix"),
+    (&["آمازون"], "Amazon"),
+    (&["تسلا"], "Tesla"),
+    (&["اوپن", "ای", "آی"], "OpenAI"),
+    (&["کلود"], "Claude"),
+    (&["جمنای"], "Gemini"),
+    (&["پایتون"], "Python"),
+    (&["جاوا", "اسکریپت"], "JavaScript"),
+    (&["تایپ", "اسکریپت"], "TypeScript"),
+    (&["ری‌اکت"], "React"),
+    (&["ریاکت"], "React"),
+    (&["داکر"], "Docker"),
+    (&["کوبرنتیز"], "Kubernetes"),
+    (&["فیگما"], "Figma"),
+    (&["نوشن"], "Notion"),
+    (&["اسلک"], "Slack"),
+    (&["زوم"], "Zoom"),
+    (&["فتوشاپ"], "Photoshop"),
+    (&["بلندر"], "Blender"),
+    (&["استیم"], "Steam"),
+    // Already-Latin but mis-cased by the recognizer.
+    (&["github"], "GitHub"),
+    (&["chatgpt"], "ChatGPT"),
+    (&["localsend"], "LocalSend"),
+    (&["youtube"], "YouTube"),
+    (&["linkedin"], "LinkedIn"),
+    (&["openai"], "OpenAI"),
+    (&["javascript"], "JavaScript"),
+    (&["typescript"], "TypeScript"),
+    (&["vscode"], "VS Code"),
+];
+
+fn normalize_token(token: &str) -> String {
+    core(token)
+        .chars()
+        .map(|c| match c {
+            'ي' => 'ی',
+            'ك' => 'ک',
+            c => c,
+        })
+        .collect::<String>()
+        .to_lowercase()
+}
+
+/// Rewrites known English names inside (mostly Persian) text to their
+/// English spelling, longest phrase first, keeping attached punctuation.
+pub fn apply_mixed_names(text: &str) -> String {
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        let matched = MIXED_NAMES
+            .iter()
+            .filter(|(words, _)| i + words.len() <= tokens.len())
+            .filter(|(words, _)| {
+                words
+                    .iter()
+                    .enumerate()
+                    .all(|(j, w)| normalize_token(tokens[i + j]) == normalize_token(w))
+            })
+            .max_by_key(|(words, _)| words.len());
+        if let Some((words, replacement)) = matched {
+            // Preserve punctuation attached to the last matched token.
+            let last = tokens[i + words.len() - 1];
+            let word = core(last);
+            let start = last.find(word).unwrap_or(0);
+            out.push(format!(
+                "{}{}{}",
+                &tokens[i][..tokens[i].find(core(tokens[i])).unwrap_or(0)],
+                replacement,
+                &last[start + word.len()..]
+            ));
+            i += words.len();
+        } else {
+            out.push(tokens[i].to_string());
+            i += 1;
+        }
+    }
+    out.join(" ")
+}
+
+/// Full final-text pipeline: voice commands, personal dictionary (so a user
+/// rule wins), then built-in English-name restoration for mixed dictation.
 pub fn postprocess(text: &str, dictionary: &[DictionaryEntry]) -> String {
-    apply_dictionary(&apply_voice_commands(text), dictionary)
+    apply_mixed_names(&apply_dictionary(&apply_voice_commands(text), dictionary))
 }
 
 #[cfg(test)]
@@ -178,6 +300,29 @@ mod tests {
             "سلام Faramarz، خوبی؟"
         );
         assert_eq!(apply_dictionary("فرامرزی", &dict), "فرامرزی");
+    }
+
+    #[test]
+    fn english_names_inside_persian_become_english() {
+        assert_eq!(
+            postprocess("فایل رو با لوکال سنت فرستادم", &[]),
+            "فایل رو با LocalSend فرستادم"
+        );
+        assert_eq!(
+            postprocess("کد رو توی گیت هاب گذاشتم و با چت جی پی تی چک کردم", &[]),
+            "کد رو توی GitHub گذاشتم و با ChatGPT چک کردم"
+        );
+        assert_eq!(postprocess("github رو باز کن", &[]), "GitHub رو باز کن");
+        assert_eq!(postprocess("سلام چطوری", &[]), "سلام چطوری");
+    }
+
+    #[test]
+    fn dictionary_supports_multi_word_phrases() {
+        let dict = vec![DictionaryEntry {
+            from: "اسم خاص من".into(),
+            to: "MyName".into(),
+        }];
+        assert_eq!(apply_dictionary("این اسم خاص من هست", &dict), "این MyName هست");
     }
 
     #[test]

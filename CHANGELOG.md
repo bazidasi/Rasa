@@ -1,5 +1,13 @@
 # История изменений (Changelog)
 
+## [0.3.2] - 2026-12-31
+
+### Added
+- Mixed Persian-English dictation: known English names heard inside Persian
+  sentences («لوکال سنت», «گیت هاب», «چت جی پی تی») are written in English
+  (LocalSend, GitHub, ChatGPT); mis-cased Latin names are fixed too.
+- Personal dictionary now supports multi-word phrases.
+
 ## [0.3.1] - 2026-12-31
 
 ### Fixed

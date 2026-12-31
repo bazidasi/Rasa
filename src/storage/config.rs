@@ -47,9 +47,11 @@ impl LanguageMode {
     }
 }
 
-/// Simple = speech-to-text only. Advanced = wake word, voice commands
-/// and UI Automation on top of dictation (each still individually
-/// switchable in Settings).
+/// Simple = speech-to-text only. Advanced = voice commands and UI
+/// Automation on top of button-activated dictation (each still
+/// individually switchable in Settings). There is no wake-word /
+/// always-listening mode: capture starts only from the hotkey, the
+/// in-app button, or a bound mouse side button.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AppMode {
     Simple,
@@ -102,9 +104,6 @@ pub struct UserConfig {
     /// Whole-utterance voice control («کپی کن», «کروم رو باز کن», ...).
     /// On by default; set false to always type commands as dictation.
     pub voice_control_enabled: bool,
-    /// Always-listen wake word «رسا» activates hands-free dictation;
-    /// «رسا تمام» ends it. Audio is processed locally, never uploaded.
-    pub wake_word_enabled: bool,
     pub app_mode: AppMode,
     /// Execute whole-utterance commands from live partials, without
     /// waiting for key release.
@@ -139,7 +138,6 @@ impl Default for UserConfig {
             overlay_scale_percent: 100,
             overlay_position: OverlayPosition::BottomCenter,
             voice_control_enabled: true,
-            wake_word_enabled: true,
             app_mode: AppMode::Advanced,
             instant_commands_enabled: true,
             ui_automation_enabled: true,
@@ -173,10 +171,7 @@ impl UserConfig {
         self.app_mode == AppMode::Advanced
     }
     /// Effective feature gates: Simple mode is pure speech-to-text, so
-    /// listening/commands/UIA stay off whatever their toggles say.
-    pub fn wake_listening_active(&self) -> bool {
-        self.is_advanced() && self.wake_word_enabled
-    }
+    /// commands/UIA stay off whatever their toggles say.
     pub fn voice_commands_active(&self) -> bool {
         self.is_advanced() && self.voice_control_enabled
     }
@@ -305,12 +300,16 @@ mod tests {
         assert_eq!(config.overlay_position, OverlayPosition::BottomCenter);
         let old: UserConfig = serde_json::from_str(r#"{"first_run_completed":true}"#).unwrap();
         assert_eq!(old.app_mode, AppMode::Advanced);
-        assert!(old.wake_listening_active() && old.instant_commands_active());
+        assert!(old.instant_commands_active());
+        // Old configs may still carry the removed wake-word field; it is
+        // ignored on load and never re-saved.
+        let legacy: UserConfig =
+            serde_json::from_str(r#"{"wake_word_enabled":true}"#).unwrap();
+        assert!(!serde_json::to_string(&legacy).unwrap().contains("wake_word"));
         let simple = UserConfig {
             app_mode: AppMode::Simple,
             ..Default::default()
         };
-        assert!(!simple.wake_listening_active());
         assert!(!simple.voice_commands_active());
         assert!(!simple.ui_automation_active());
         assert!(old.dictionary.is_empty());

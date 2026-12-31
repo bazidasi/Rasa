@@ -4,12 +4,14 @@
 
 ### Changed
 - Advanced mode is now the headline release line: Simple mode is pure
-  speech-to-text; Advanced adds wake-word listening, instant voice
-  commands and UI Automation named controls («ارسال رو بزن»), each with
-  its own Settings switch. Same offline engine, no account, no network.
-- **Continuous listening:** say «رسا» once and Rasa stays listening —
-  commands and dictation need no wake prefix — until «رسا تمام» or
-  «رسا ایست». Dictated utterances auto-commit after a pause.
+  speech-to-text; Advanced adds instant voice commands and UI Automation
+  named controls («ارسال رو بزن»), each with its own Settings switch.
+  Same offline engine, no account, no network.
+- **Wake-word listening removed:** capture starts only from the hotkey,
+  the in-app button, or a bound mouse side button — never on its own
+  while idle. In Advanced mode a hands-free start keeps commands and
+  dictation going until the button is pressed again, Esc, or
+  «رسا تمام» / «رسا ایست». Dictated utterances auto-commit after a pause.
 - New commands: «دوباره»/«بیشتر» (repeat last), «برگرد»/«برو جلو»,
   «رفرش کن», tabs («تب جدید», «تب رو ببند», «تب بعدی/قبلی»),
   «رسا ایست», scroll left/right/top/bottom, media play/pause/next/prev,

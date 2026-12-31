@@ -108,7 +108,6 @@ enum ControlId {
     MicSelector,
     MicTestBtn,
     AppModeSeg(usize),
-    SwitchWake,
     SwitchVoiceCommands,
     SwitchInstant,
     SwitchUia,
@@ -301,7 +300,6 @@ fn hit_test_layout(layout: &SettingsLayout, page: Page, x: f32, y: f32) -> Optio
                 }
             }
             let feature_ids = [
-                ControlId::SwitchWake,
                 ControlId::SwitchVoiceCommands,
                 ControlId::SwitchInstant,
                 ControlId::SwitchUia,
@@ -357,13 +355,12 @@ const HOME_FOCUS_ORDER: [ControlId; 8] = [
     ControlId::LangSeg(0),
 ];
 
-const SETTINGS_FOCUS_ORDER: [ControlId; 20] = [
+const SETTINGS_FOCUS_ORDER: [ControlId; 19] = [
     ControlId::NavHome,
     ControlId::NavSettings,
     ControlId::MicSelector,
     ControlId::MicTestBtn,
     ControlId::AppModeSeg(0),
-    ControlId::SwitchWake,
     ControlId::SwitchVoiceCommands,
     ControlId::SwitchInstant,
     ControlId::SwitchUia,
@@ -414,14 +411,13 @@ struct SettingsState {
     pressed: Option<ControlId>,
     focused: Option<ControlId>,
     tracking_mouse: bool,
-    switch_anim: [f32; 12],
+    switch_anim: [f32; 11],
     anim_timer_active: bool,
 }
 
 impl SettingsState {
-    fn switch_targets(&self) -> [f32; 12] {
+    fn switch_targets(&self) -> [f32; 11] {
         [
-            if self.config.wake_word_enabled { 1.0 } else { 0.0 },
             if self.config.voice_control_enabled { 1.0 } else { 0.0 },
             if self.config.instant_commands_enabled { 1.0 } else { 0.0 },
             if self.config.ui_automation_enabled { 1.0 } else { 0.0 },
@@ -528,7 +524,6 @@ impl SettingsWindow {
             let res = CanvasResources::new()?;
             let palette = ThemePalette::for_mode(detect_windows_theme());
             let switch_anim = [
-                if initial_config.wake_word_enabled { 1.0 } else { 0.0 },
                 if initial_config.voice_control_enabled { 1.0 } else { 0.0 },
                 if initial_config.instant_commands_enabled { 1.0 } else { 0.0 },
                 if initial_config.ui_automation_enabled { 1.0 } else { 0.0 },
@@ -924,11 +919,6 @@ fn activate_control(st: &mut SettingsState, id: ControlId) {
                     .send(SettingsAction::ConfigUpdated(st.config.clone()));
                 st.invalidate();
             }
-        }
-        ControlId::SwitchWake => {
-            st.config.wake_word_enabled = !st.config.wake_word_enabled;
-            let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
-            st.sync_anim_timer(); st.invalidate();
         }
         ControlId::SwitchVoiceCommands => {
             st.config.voice_control_enabled = !st.config.voice_control_enabled;
@@ -1346,7 +1336,6 @@ fn paint_settings(st: &mut SettingsState) {
             matches!(st.focused, Some(ControlId::AppModeSeg(_))), false, &p,
         );
         let feature_labels = [
-            "Listening «رسا»",
             "Voice commands",
             "Instant commands",
             "UI Automation",
@@ -1356,7 +1345,6 @@ fn paint_settings(st: &mut SettingsState) {
             "Save history",
         ];
         let feature_ids = [
-            ControlId::SwitchWake,
             ControlId::SwitchVoiceCommands,
             ControlId::SwitchInstant,
             ControlId::SwitchUia,
@@ -1365,7 +1353,7 @@ fn paint_settings(st: &mut SettingsState) {
             ControlId::SwitchMixedNames,
             ControlId::SwitchHistory,
         ];
-        for i in 0..8 {
+        for i in 0..7 {
             let row = l.feature_rows[i];
             let label_r = RectF {
                 left: row.left,
@@ -1375,7 +1363,7 @@ fn paint_settings(st: &mut SettingsState) {
             };
             // In Simple mode the advanced-only switches are dimmed: their
             // saved state is kept but has no effect until Advanced.
-            let dimmed = !st.config.is_advanced() && i < 4;
+            let dimmed = !st.config.is_advanced() && i < 3;
             draw_text(
                 rt, feature_labels[i], &res.fmt_body, label_r,
                 if dimmed { p.text_muted } else { p.text_primary },
@@ -1388,6 +1376,15 @@ fn paint_settings(st: &mut SettingsState) {
         }
 
         // Карточка 3: Система и обновления
+        // No wake-word / always-listening switch exists anymore.
+        draw_text(
+            rt,
+            "Activation: button only",
+            &res.fmt_body,
+            l.feature_rows[7],
+            p.text_muted,
+        );
+
         draw_card(rt, l.card_system, SettingsLayoutMetrics::CARD_RADIUS, &p);
         let sec3 = RectF::xywh(l.card_system.left + 12.0, l.card_system.top + 8.0, 240.0, 16.0);
         draw_text(rt, "System and updates", &res.fmt_section, sec3, p.text_secondary);
@@ -1421,7 +1418,7 @@ fn paint_settings(st: &mut SettingsState) {
                 label_r,
                 p.text_primary,
             );
-            draw_switch(rt, l.switches[i], st.switch_anim[i + 8], hovered, focused, &p);
+            draw_switch(rt, l.switches[i], st.switch_anim[i + 7], hovered, focused, &p);
         }
 
         if let Some(div_b) = brush(rt, p.border) {

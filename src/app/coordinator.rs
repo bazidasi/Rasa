@@ -16,8 +16,8 @@ use crate::audio::capture::{AudioCaptureHandle, CaptureOutcome};
 use crate::audio::chime;
 use crate::clipboard::paste::{PasteOutcome, WindowTarget, current_target, paste_text_and_restore};
 use crate::control::{
-    ControlCommand, contains_wake_word, execute_with_options as execute_control, is_stop_phrase,
-    list_controls, parse_commands, strip_wake_and_stop,
+    ControlCommand, execute_with_options as execute_control, is_stop_phrase, list_controls,
+    parse_commands, strip_stop_phrase,
 };
 use crate::hotkey::PlatformKeyboardHook;
 use crate::hotkey::state::HotkeyCommand;
@@ -167,12 +167,11 @@ pub(crate) struct AppCoordinator {
     /// True while the in-app DICTATE NOW box owns the current session:
     /// no paste target, works while paused, results go to the Settings box.
     box_session: bool,
-    /// Always-listen wake-word session («رسا») in progress, overlay hidden.
-    wake_listening: bool,
-    /// Current session was activated by the wake word (hands-free).
-    wake_activated: bool,
-    /// After «رسا», keep listening utterance after utterance — commands
-    /// and dictation need no wake prefix — until «رسا تمام» / «رسا ایست».
+    /// Button-activated hands-free session (Advanced): after the hotkey /
+    /// mouse side button / double-tap starts capture, commands and
+    /// dictation continue utterance after utterance until the button is
+    /// pressed again, Esc, or «رسا تمام» / «رسا ایست». There is no
+    /// wake-word or always-listening mode.
     continuous_listening: bool,
     /// Last executed command chain, for «دوباره» / «بیشتر».
     last_commands: Vec<ControlCommand>,
@@ -359,8 +358,6 @@ impl AppCoordinator {
             active_cancel_flag: None,
             active_recording: None,
             box_session: false,
-            wake_listening: false,
-            wake_activated: false,
             continuous_listening: false,
             last_commands: Vec::new(),
             last_partial: (String::new(), None),
@@ -437,12 +434,12 @@ impl AppCoordinator {
 
     fn on_ui_tick(&mut self) {
         self.drain_events();
-        // Continuous listening: after «رسا» each finished utterance is
-        // followed by a fresh capture — no wake prefix per command —
-        // until «رسا تمام» / «رسا ایست».
+        // Button-activated session: each finished utterance is followed
+        // by a fresh capture until the button / Esc / «رسا تمام» ends it.
+        // Capture never starts on its own while idle.
         if self.continuous_listening
             && self.state == DictationState::Idle
-            && self.config.wake_listening_active()
+            && self.config.is_advanced()
             && !self.paused
             && self.mic_test_audio.is_none()
         {
@@ -450,9 +447,8 @@ impl AppCoordinator {
             self.error_hide_ticks = 0;
             self.seamless_restart = true;
             self.start_dictation(true);
-            if self.state == DictationState::Capturing {
-                self.wake_activated = true;
-                self.wake_listening = false;
+            if self.state != DictationState::Capturing {
+                self.continuous_listening = false;
             }
         }
         // Continuous dictation auto-finalize: partial unchanged for a
@@ -460,47 +456,20 @@ impl AppCoordinator {
         // restart above keeps listening for the next one.
         if self.continuous_listening
             && self.state == DictationState::Capturing
-            && !self.wake_listening
             && !self.last_partial.0.trim().is_empty()
             && self
                 .last_partial
                 .1
                 .is_some_and(|at| at.elapsed() >= Duration::from_millis(1400))
             && self.overlay_model.level_rms < 0.02
+            && !self.continuous_flush
         {
-            if !self.continuous_flush {
-                self.continuous_flush = true;
-                self.last_partial = (String::new(), None);
-                self.asr.send(AsrCommand::ResetSession {
-                    session_id: self.active_session_id,
-                    flush: true,
-                });
-            }
-        }
-        // Wake word: keep a hidden listening session while idle; rotate it
-        // every 30s so the temp recording stays bounded.
-        if self.wake_listening
-            && self
-                .capture_started_at
-                .is_some_and(|t| t.elapsed() >= Duration::from_secs(30))
-        {
-            self.cancel_dictation();
-        } else if self.state == DictationState::Idle
-            && !self.continuous_listening
-            && self.config.wake_listening_active()
-            && !self.paused
-            && self.mic_test_audio.is_none()
-            // Let a success/status pill finish (and hide) before the hidden
-            // wake session starts; starting now would overwrite its model
-            // and strand the Listening box on screen.
-            && self.success_hide_at.is_none()
-            && self.error_hide_ticks == 0
-        {
-            self.start_dictation(false);
-            if self.state == DictationState::Capturing {
-                self.wake_listening = true;
-                self.overlay.hide();
-            }
+            self.continuous_flush = true;
+            self.last_partial = (String::new(), None);
+            self.asr.send(AsrCommand::ResetSession {
+                session_id: self.active_session_id,
+                flush: true,
+            });
         }
         self.drain_audio();
         if let Ok(mut rx_guard) = HOTKEY_CAPTURE_RX.try_lock()
@@ -509,24 +478,11 @@ impl AppCoordinator {
             self.settings.poll_hotkey_capture(&mut rx_guard);
         }
         if self.state == DictationState::Capturing {
-            if self.wake_listening && self.error_hide_ticks == 0 {
-                // Idle wake-word listening is invisible: never (re)show the
-                // pill until «رسا» or the hotkey activates dictation.
-                self.overlay.hide();
-            } else {
-                // Keep the pill's elapsed timer ticking while listening (brief §4).
-                if let Some(start) = self.capture_started_at {
-                    self.overlay_model.elapsed = start.elapsed();
-                }
-                self.overlay.update(self.overlay_model.clone());
-                if self.wake_listening && self.error_hide_ticks > 0 {
-                    // Pill test / status flash over the hidden wake session.
-                    self.error_hide_ticks -= 1;
-                    if self.error_hide_ticks == 0 {
-                        self.overlay.hide();
-                    }
-                }
+            // Keep the pill's elapsed timer ticking while listening (brief §4).
+            if let Some(start) = self.capture_started_at {
+                self.overlay_model.elapsed = start.elapsed();
             }
+            self.overlay.update(self.overlay_model.clone());
         } else if self
             .success_hide_at
             .is_some_and(|deadline| Instant::now() >= deadline)
@@ -662,9 +618,7 @@ impl AppCoordinator {
                 if self.overlay_model.phase == OverlayPhase::Starting && capture.has_started() {
                     self.capture_started_at = Some(Instant::now());
                     self.overlay_model.phase = OverlayPhase::Listening;
-                    if !self.wake_listening {
-                        chime::play_start(self.config.sound_cues);
-                    }
+                    chime::play_start(self.config.sound_cues);
                 }
             }
             if let Some(outcome) = capture.finished() {
@@ -675,7 +629,7 @@ impl AppCoordinator {
             && self
                 .capture_started_at
                 .is_some_and(|start| start.elapsed() >= HANDS_FREE_LIMIT)
-            && (PlatformKeyboardHook::is_hands_free() || self.wake_activated)
+            && (PlatformKeyboardHook::is_hands_free() || self.continuous_listening)
         {
             log_event(
                 LogLevel::Info,
@@ -685,6 +639,7 @@ impl AppCoordinator {
             self.session_status = Some(OverlayPhase::Notice(
                 "15 minutes of recording saved.".into(),
             ));
+            self.continuous_listening = false;
             self.stop_capture(self.original_target(), false);
             chime::play_stop(self.config.sound_cues);
         }
@@ -700,7 +655,7 @@ impl AppCoordinator {
     }
 
     fn set_tray_state(&mut self) {
-        let icon = if self.state == DictationState::Capturing && !self.wake_listening {
+        let icon = if self.state == DictationState::Capturing {
             IconState::Listening
         } else if self.paused {
             IconState::Paused
@@ -736,6 +691,7 @@ impl AppCoordinator {
         }
         log_event(LogLevel::Info, "dictate-box", "hold started (button)");
         self.stop_mic_test();
+        self.continuous_listening = false;
         self.box_session = true;
         self.start_dictation(true);
         // Box mode never pastes into another app: drop the capture target.
@@ -752,18 +708,20 @@ impl AppCoordinator {
     }
 
     fn on_hotkey_command(&mut self, cmd: HotkeyCommand) {
-        if self.wake_listening {
-            if cmd == HotkeyCommand::StartRecording && !self.paused {
-                self.activate_wake_session();
-            }
-            return;
-        }
+        // Activation is button-only: hotkey, bound mouse side button, or
+        // double-tap Left Ctrl. Hands-free starts in Advanced mode keep
+        // the session open for commands + dictation until toggled off.
         match cmd {
             HotkeyCommand::StartRecording if !self.paused && self.state == DictationState::Idle => {
                 self.stop_mic_test();
+                let hands_free = PlatformKeyboardHook::is_hands_free();
                 self.start_dictation(true);
+                self.continuous_listening = hands_free
+                    && self.config.is_advanced()
+                    && self.state == DictationState::Capturing;
             }
             HotkeyCommand::StopAndFinalize if self.state == DictationState::Capturing => {
+                self.continuous_listening = false;
                 let target = current_target();
                 let was_listening = self.overlay_model.phase == OverlayPhase::Listening;
                 self.stop_capture(target, false);
@@ -775,20 +733,6 @@ impl AppCoordinator {
             }
             _ => {}
         }
-    }
-
-    fn activate_wake_session(&mut self) {
-        self.wake_listening = false;
-        self.wake_activated = true;
-        self.continuous_listening = true;
-        self.capture_target = current_target();
-        self.capture_started_at = Some(Instant::now());
-        self.overlay_model.phase = OverlayPhase::Listening;
-        self.overlay_model.elapsed = Duration::ZERO;
-        self.overlay_model.shown_at = Some(Instant::now());
-        self.overlay_model.live_text = "رسا…".into();
-        self.overlay.update(self.overlay_model.clone());
-        chime::play_start(self.config.sound_cues);
     }
 
     /// Expand «دوباره» to the last chain; `None` when there is nothing
@@ -973,7 +917,6 @@ impl AppCoordinator {
             _ => return,
         };
         if self.session_status.is_none()
-            && !self.wake_listening
             && !cancelled
             && let Some(mut warning) = outcome.warning()
         {
@@ -1103,20 +1046,14 @@ impl AppCoordinator {
                         DictationState::Capturing | DictationState::Recognizing { .. }
                     )
                 {
-                    if self.wake_listening {
-                        if contains_wake_word(&text) {
-                            self.activate_wake_session();
-                        }
-                        return;
-                    }
                     if self.box_session {
                         self.settings.set_dictate_partial(&text);
                     }
                     if self.last_partial.0 != text {
                         self.last_partial = (text.clone(), Some(Instant::now()));
                     }
-                    // Stop word ends continuous listening («رسا تمام» /
-                    // «رسا ایست») without touching the key.
+                    // Stop phrase ends the button-activated session
+                    // («رسا تمام» / «رسا ایست») without touching the key.
                     if self.state == DictationState::Capturing && is_stop_phrase(&text) {
                         self.continuous_listening = false;
                         let target = self.original_target();
@@ -1131,7 +1068,7 @@ impl AppCoordinator {
                         && self.config.instant_commands_active()
                         && !self.box_session
                     {
-                        let stripped = strip_wake_and_stop(&text);
+                        let stripped = strip_stop_phrase(&text);
                         let parsed = parse_commands(&stripped);
                         if let Some(commands) = self.resolve_commands(parsed) {
                             let label = commands
@@ -1145,9 +1082,9 @@ impl AppCoordinator {
                             };
                             if count >= 2 || self.overlay_model.level_rms < 0.02 {
                                 self.instant_pending = None;
-                                if commands
-                                    .contains(&ControlCommand::StopListening)
-                                {
+                                let stop_session =
+                                    commands.contains(&ControlCommand::StopListening);
+                                if stop_session {
                                     self.continuous_listening = false;
                                 }
                                 if commands == [ControlCommand::ShowGuide] {
@@ -1168,7 +1105,10 @@ impl AppCoordinator {
                                         }
                                     });
                                 }
-                                if self.continuous_listening {
+                                if stop_session {
+                                    PlatformKeyboardHook::abort_recording();
+                                    self.cancel_dictation();
+                                } else if self.continuous_listening {
                                     // Stay in the same live session: reset
                                     // the recognizer in place, pill stays.
                                     self.asr.send(AsrCommand::ResetSession {
@@ -1224,16 +1164,13 @@ impl AppCoordinator {
                 if is_stop_phrase(&text) {
                     self.continuous_listening = false;
                     if flushed {
+                        PlatformKeyboardHook::abort_recording();
                         self.cancel_dictation();
                         chime::play_stop(self.config.sound_cues);
                         return;
                     }
                 }
-                let text = if self.wake_activated {
-                    strip_wake_and_stop(&text)
-                } else {
-                    text
-                };
+                let text = strip_stop_phrase(&text);
                 let transcript_saved = self.active_recording.as_ref().is_some_and(|recording| {
                     recording.has_audio() && recording.save_text(&text).is_ok()
                 });
@@ -1324,6 +1261,16 @@ impl AppCoordinator {
                     }
                     return;
                 }
+                if flushed
+                    && commands
+                        .as_ref()
+                        .is_some_and(|c| c.contains(&ControlCommand::StopListening))
+                {
+                    PlatformKeyboardHook::abort_recording();
+                    self.cancel_dictation();
+                    chime::play_stop(self.config.sound_cues);
+                    return;
+                }
                 let target = match paste_target {
                     Some(target) => target,
                     None if commands.is_some() => WindowTarget::default(),
@@ -1395,19 +1342,6 @@ impl AppCoordinator {
             }
             AsrUiEvent::Failed { session_id, error } if session_id == self.active_session_id => {
                 self.asr_failed = true;
-                if self.wake_listening {
-                    // Hidden wake session rotates every 30s; its failures
-                    // must never flash an error box at the user.
-                    log_event(
-                        LogLevel::Warn,
-                        "wake",
-                        format!("wake session failed silently: {error}"),
-                    );
-                    if self.active_audio.is_none() {
-                        self.end_session();
-                    }
-                    return;
-                }
                 if self.box_session {
                     self.settings.set_dictate_status(&format!("Error: {error}"));
                 }
@@ -1457,8 +1391,6 @@ impl AppCoordinator {
 
     fn end_session(&mut self) {
         self.box_session = false;
-        self.wake_listening = false;
-        self.wake_activated = false;
         self.instant_pending = None;
         self.active_cancel_flag = None;
         self.active_recording = None;
@@ -1531,11 +1463,9 @@ impl AppCoordinator {
                 let auto_updates_enabled_now =
                     !self.config.auto_check_updates && new_cfg.auto_check_updates;
                 self.config = new_cfg.sanitized();
-                if !self.config.wake_listening_active() {
+                if !self.config.is_advanced() {
+                    // Simple mode: no button-session continuation either.
                     self.continuous_listening = false;
-                    if self.wake_listening {
-                        self.cancel_dictation();
-                    }
                 }
                 self.config.last_update_check_unix_ms =
                     self.config.last_update_check_unix_ms.max(prev_last_check);
@@ -2055,8 +1985,6 @@ mod win32_runner {
             active_cancel_flag: None,
             active_recording: None,
             box_session: false,
-            wake_listening: false,
-            wake_activated: false,
             continuous_listening: false,
             last_commands: Vec::new(),
             last_partial: (String::new(), None),

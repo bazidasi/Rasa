@@ -15,6 +15,5 @@ pub(crate) mod uia;
 
 pub use execute::{execute, execute_with_options, list_controls};
 pub use parse::{
-    ControlCommand, contains_wake_word, is_stop_phrase, parse_command, parse_commands,
-    strip_wake_and_stop,
+    ControlCommand, is_stop_phrase, parse_command, parse_commands, strip_stop_phrase,
 };

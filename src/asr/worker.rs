@@ -38,6 +38,13 @@ pub enum AsrCommand {
         session_id: u64,
         draft_path: Option<PathBuf>,
     },
+    /// Continuous listening: finish (flush) or discard the current
+    /// utterance and immediately start a fresh recognizer on the same
+    /// live recording — capture and overlay never stop.
+    ResetSession {
+        session_id: u64,
+        flush: bool,
+    },
     Shutdown,
 }
 
@@ -79,6 +86,10 @@ enum DictationCommand {
     CancelSession {
         session_id: u64,
         draft_path: Option<PathBuf>,
+    },
+    ResetSession {
+        session_id: u64,
+        flush: bool,
     },
     Shutdown,
 }
@@ -203,6 +214,11 @@ impl AsrWorkerHandle {
                     session_id,
                     draft_path,
                 });
+            }
+            AsrCommand::ResetSession { session_id, flush } => {
+                let _ = self
+                    .dictation_tx
+                    .send(DictationCommand::ResetSession { session_id, flush });
             }
             AsrCommand::Shutdown => {
                 let _ = self.dictation_tx.send(DictationCommand::Shutdown);
@@ -543,6 +559,54 @@ fn run_dictation_loop(
                     text: final_text,
                     language: lang,
                 });
+            }
+            DictationCommand::ResetSession { session_id, flush } => {
+                let Some(mut cur) = active.take() else {
+                    continue;
+                };
+                if cur.id != session_id {
+                    active = Some(cur);
+                    continue;
+                }
+                if flush {
+                    // Drain everything captured so far, finish this
+                    // utterance, report it, then keep listening.
+                    loop {
+                        match cur.advance_from_disk() {
+                            Ok(Some(_)) => {}
+                            Ok(None) => break,
+                            Err(_) => break,
+                        }
+                    }
+                    let events = cur.session.finish();
+                    cur.apply_events(events);
+                    let final_text = if cur.language_mode == LanguageMode::Auto {
+                        choose_final_text(cur.committed.clone(), &cur.last_partial)
+                    } else {
+                        cur.committed.clone()
+                    };
+                    let final_text =
+                        postprocess_with_options(&final_text, &cur.dictionary, cur.postprocess);
+                    let lang = cur
+                        .last_lang
+                        .clone()
+                        .or_else(|| Some(cur.session.lang().to_string()));
+                    emit(AsrUiEvent::Completed {
+                        session_id,
+                        text: final_text,
+                        language: lang,
+                    });
+                }
+                // Fresh recognizer, same recording/reader: audio keeps
+                // flowing, nothing the user sees restarts.
+                cur.session = speech_session(&models, cur.language_mode, low_cpu);
+                cur.committed.clear();
+                cur.has_committed = false;
+                cur.open.clear();
+                cur.tail.clear();
+                cur.last_partial.clear();
+                cur.draft_len = 0;
+                active = Some(cur);
             }
             DictationCommand::CancelSession {
                 session_id,

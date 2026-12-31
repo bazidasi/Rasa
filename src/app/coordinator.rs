@@ -180,6 +180,10 @@ pub(crate) struct AppCoordinator {
     last_partial: (String, Option<Instant>),
     /// Instant command seen in partials: (label, consecutive sightings).
     instant_pending: Option<(String, u8)>,
+    /// A continuous utterance flush is in flight (capture stays live).
+    continuous_flush: bool,
+    /// Restarting capture inside continuous listening: no chime/flicker.
+    seamless_restart: bool,
     capture_started_at: Option<Instant>,
     capture_target: Option<WindowTarget>,
     draft_path: Option<PathBuf>,
@@ -361,6 +365,8 @@ impl AppCoordinator {
             last_commands: Vec::new(),
             last_partial: (String::new(), None),
             instant_pending: None,
+            continuous_flush: false,
+            seamless_restart: false,
             capture_started_at: None,
             capture_target: None,
             draft_path,
@@ -442,6 +448,7 @@ impl AppCoordinator {
         {
             self.success_hide_at = None;
             self.error_hide_ticks = 0;
+            self.seamless_restart = true;
             self.start_dictation(true);
             if self.state == DictationState::Capturing {
                 self.wake_activated = true;
@@ -461,9 +468,14 @@ impl AppCoordinator {
                 .is_some_and(|at| at.elapsed() >= Duration::from_millis(1400))
             && self.overlay_model.level_rms < 0.02
         {
-            let target = self.original_target();
-            self.last_partial = (String::new(), None);
-            self.stop_capture(target, false);
+            if !self.continuous_flush {
+                self.continuous_flush = true;
+                self.last_partial = (String::new(), None);
+                self.asr.send(AsrCommand::ResetSession {
+                    session_id: self.active_session_id,
+                    flush: true,
+                });
+            }
         }
         // Wake word: keep a hidden listening session while idle; rotate it
         // every 30s so the temp recording stays bounded.
@@ -880,6 +892,16 @@ impl AppCoordinator {
         self.begin_asr(recording);
         self.state = DictationState::Capturing;
         self.set_tray_state();
+        let seamless = std::mem::take(&mut self.seamless_restart);
+        if seamless {
+            self.capture_started_at = Some(Instant::now());
+            self.overlay_model.phase = OverlayPhase::Listening;
+            self.overlay_model.live_text.clear();
+            if show_overlay {
+                self.overlay.update(self.overlay_model.clone());
+            }
+            return;
+        }
         self.overlay_model = OverlayModel {
             phase: OverlayPhase::Starting,
             level_rms: 0.0,
@@ -1121,7 +1143,7 @@ impl AppCoordinator {
                                 Some((l, c)) if *l == label => c + 1,
                                 _ => 1,
                             };
-                            if count >= 2 {
+                            if count >= 2 || self.overlay_model.level_rms < 0.02 {
                                 self.instant_pending = None;
                                 if commands
                                     .contains(&ControlCommand::StopListening)
@@ -1146,7 +1168,25 @@ impl AppCoordinator {
                                         }
                                     });
                                 }
-                                self.cancel_dictation();
+                                if self.continuous_listening {
+                                    // Stay in the same live session: reset
+                                    // the recognizer in place, pill stays.
+                                    self.asr.send(AsrCommand::ResetSession {
+                                        session_id: self.active_session_id,
+                                        flush: false,
+                                    });
+                                    self.last_partial = (String::new(), None);
+                                    let notice = match self.session_status.take() {
+                                        Some(OverlayPhase::Notice(msg)) => msg,
+                                        _ => label,
+                                    };
+                                    self.overlay_model.phase = OverlayPhase::Listening;
+                                    self.overlay_model.live_text = notice;
+                                    self.overlay.update(self.overlay_model.clone());
+                                    self.capture_target = current_target();
+                                } else {
+                                    self.cancel_dictation();
+                                }
                                 return;
                             }
                             self.instant_pending = Some((label, count));
@@ -1166,14 +1206,28 @@ impl AppCoordinator {
                 if session_id != self.active_session_id {
                     return;
                 }
-                let DictationState::Recognizing { paste_target } = self.state else {
-                    return;
+                // Continuous flush: capture is still live (state stays
+                // Capturing); the utterance is handled in place and
+                // listening continues seamlessly.
+                let flushed = self.continuous_flush && self.state == DictationState::Capturing;
+                if flushed {
+                    self.continuous_flush = false;
+                }
+                let paste_target = match self.state {
+                    DictationState::Recognizing { paste_target } => paste_target,
+                    DictationState::Capturing if flushed => current_target(),
+                    _ => return,
                 };
                 // Final-text stop check: partials may never show the full
                 // «رسا تمام» before auto-finalize, so the completed text
                 // must end continuous listening too (else it restarts).
                 if is_stop_phrase(&text) {
                     self.continuous_listening = false;
+                    if flushed {
+                        self.cancel_dictation();
+                        chime::play_stop(self.config.sound_cues);
+                        return;
+                    }
                 }
                 let text = if self.wake_activated {
                     strip_wake_and_stop(&text)
@@ -1201,7 +1255,14 @@ impl AppCoordinator {
                     if self.box_session {
                         self.settings.set_dictate_status("No speech — try again");
                     }
-                    self.end_session();
+                    if flushed {
+                        self.session_status = None;
+                        self.overlay_model.phase = OverlayPhase::Listening;
+                        self.overlay_model.live_text.clear();
+                        self.overlay.update(self.overlay_model.clone());
+                    } else {
+                        self.end_session();
+                    }
                     return;
                 }
                 self.history.push_phrase(&text, language);
@@ -1222,17 +1283,8 @@ impl AppCoordinator {
                     return;
                 }
 
-                let Some(target) = paste_target else {
-                    self.end_session();
-                    return;
-                };
-                // Keep the "Writing..." pill visible through the paste; it
-                // auto-hides 600ms after commit (see on_paste_finished).
-                self.overlay_model.phase = OverlayPhase::Finalizing;
-                self.overlay.update(self.overlay_model.clone());
-                self.state = DictationState::Pasting;
-                // Voice control (v0.3): a whole utterance that is a command
-                // («کپی کن», «کروم رو باز کن») acts instead of being typed.
+                // Commands must execute even with no paste target
+                // (focus moved / app switch) — parse before target check.
                 let commands = if self.config.voice_commands_active() {
                     self.resolve_commands(parse_commands(&text))
                         .filter(|c| !c.is_empty())
@@ -1253,21 +1305,54 @@ impl AppCoordinator {
                         self.last_commands = commands.clone();
                     }
                 }
-                if commands.as_deref() == Some(&[ControlCommand::ShowGuide]) {
-                    self.show_guide_notice();
-                    self.end_session();
+                if commands.as_deref() == Some(&[ControlCommand::ShowGuide])
+                    || commands.as_deref() == Some(&[ControlCommand::ShowControls])
+                {
+                    if commands.as_deref() == Some(&[ControlCommand::ShowGuide]) {
+                        self.show_guide_notice();
+                    } else {
+                        self.show_controls_notice();
+                    }
+                    if flushed {
+                        if let Some(OverlayPhase::Notice(msg)) = self.session_status.take() {
+                            self.overlay_model.live_text = msg;
+                        }
+                        self.overlay_model.phase = OverlayPhase::Listening;
+                        self.overlay.update(self.overlay_model.clone());
+                    } else {
+                        self.end_session();
+                    }
                     return;
                 }
-                if commands.as_deref() == Some(&[ControlCommand::ShowControls]) {
-                    self.show_controls_notice();
-                    self.end_session();
-                    return;
+                let target = match paste_target {
+                    Some(target) => target,
+                    None if commands.is_some() => WindowTarget::default(),
+                    None => {
+                        if flushed {
+                            self.overlay_model.phase = OverlayPhase::Listening;
+                            self.overlay_model.live_text.clear();
+                            self.overlay.update(self.overlay_model.clone());
+                        } else {
+                            self.end_session();
+                        }
+                        return;
+                    }
+                };
+                if !flushed {
+                    self.overlay_model.phase = OverlayPhase::Finalizing;
+                    self.overlay.update(self.overlay_model.clone());
+                    self.state = DictationState::Pasting;
                 }
                 let command = commands.map(|cmds| {
                     cmds.into_iter()
                         .filter(|c| *c != ControlCommand::StopListening)
                         .collect::<Vec<_>>()
                 }).filter(|cmds| !cmds.is_empty());
+                if flushed {
+                    self.overlay_model.phase = OverlayPhase::Listening;
+                    self.overlay.update(self.overlay_model.clone());
+                    self.capture_target = current_target();
+                }
                 let tx = self.event_tx.clone();
                 let wake = self.wake;
                 let uia = self.config.ui_automation_active();
@@ -1293,11 +1378,13 @@ impl AppCoordinator {
                             }
                             None => paste_text_and_restore(&text, target),
                         };
-                        let _ = tx.send(InternalEvent::PasteFinished {
-                            session_id,
-                            outcome,
-                        });
-                        wake.post();
+                        if !flushed {
+                            let _ = tx.send(InternalEvent::PasteFinished {
+                                session_id,
+                                outcome,
+                            });
+                            wake.post();
+                        }
                     }) {
                     Ok(worker) => self.paste_worker = Some(worker),
                     Err(error) => self.on_paste_finished(
@@ -1382,7 +1469,9 @@ impl AppCoordinator {
         PlatformKeyboardHook::mark_finalization_done();
         // On the success path the pill stays up briefly (success_hide_at);
         // end_session only hides immediately when an error status follows.
-        if self.session_status.is_some() || self.success_hide_at.is_none() {
+        if !self.continuous_listening
+            && (self.session_status.is_some() || self.success_hide_at.is_none())
+        {
             self.overlay.hide();
         }
         if let Some(status) = self.session_status.take() {
@@ -1972,6 +2061,8 @@ mod win32_runner {
             last_commands: Vec::new(),
             last_partial: (String::new(), None),
             instant_pending: None,
+            continuous_flush: false,
+            seamless_restart: false,
             capture_started_at: None,
             capture_target: None,
             draft_path,

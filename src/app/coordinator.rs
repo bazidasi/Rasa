@@ -1248,6 +1248,7 @@ impl AppCoordinator {
                 let tx = self.event_tx.clone();
                 let wake = self.wake;
                 let uia = self.config.ui_automation_active();
+                let translation_model = self.config.translation_model;
                 let last_dictated = self.last_dictated.clone();
                 match thread::Builder::new()
                     .name("clipboard-paste".into())
@@ -1271,6 +1272,7 @@ impl AppCoordinator {
                                             } else {
                                                 let cancel = AtomicBool::new(false);
                                                 crate::live::translate_text_auto(
+                                                    translation_model,
                                                     &source,
                                                     &cancel,
                                                     |_, _| {},
@@ -1426,8 +1428,8 @@ impl AppCoordinator {
     fn sync_live(&mut self) {
         let want = self.config.live_subtitles_active();
         let want_translate = self.config.live_translate_active();
-        let running_translate = self.live.as_ref().map(|l| l.translate);
-        if want && running_translate == Some(want_translate) {
+        let running = self.live.as_ref().map(|l| (l.translate, l.model));
+        if want && running == Some((want_translate, self.config.translation_model)) {
             return;
         }
         self.live = None;
@@ -1446,6 +1448,7 @@ impl AppCoordinator {
             self.low_cpu,
             self.config.language_mode,
             want_translate,
+            self.config.translation_model,
             Box::new(move |ev| {
                 let _ = ev_tx.send(InternalEvent::Live(ev));
                 wake.post();

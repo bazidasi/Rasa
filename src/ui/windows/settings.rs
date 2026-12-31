@@ -36,7 +36,7 @@ use super::canvas::{
 use crate::audio::capture::{AudioInputDeviceInfo, list_input_devices};
 use crate::hotkey::binding::{HotkeyBinding, ModifierKey, TriggerMode, VK_ESCAPE, is_modifier_vk};
 use crate::hotkey::win32_hook::Win32KeyboardHook;
-use crate::storage::config::{AppMode, LanguageMode, UserConfig};
+use crate::storage::config::{AppMode, LanguageMode, TranslationModel, UserConfig};
 use crate::ui::theme::{
     CONTROL_RADIUS, SettingsLayoutMetrics, ThemePalette, hotkey_keycaps, language_segment_label,
     smooth_level, trigger_mode_segment_label,
@@ -85,7 +85,7 @@ impl Page {
     const fn height(self) -> f32 {
         match self {
             Page::Home => 356.0,
-            Page::Settings => 596.0,
+            Page::Settings => 634.0,
         }
     }
 }
@@ -108,6 +108,7 @@ enum ControlId {
     MicSelector,
     MicTestBtn,
     AppModeSeg(usize),
+    TranslationModelSeg(usize),
     SwitchVoiceCommands,
     SwitchUia,
     SwitchPunctuation,
@@ -151,6 +152,7 @@ struct SettingsLayout {
     btn_mic_test: RectF,
     card_features: RectF,
     seg_app_mode: RectF,
+    seg_translation_model: RectF,
     feature_rows: [RectF; 8],
     feature_switches: [RectF; 8],
     card_system: RectF,
@@ -207,8 +209,9 @@ fn compute_settings_layout(_page: Page) -> SettingsLayout {
 
         // Features: Simple (STT only) vs Advanced + one switch per feature,
         // two columns of four.
-        card_features: RectF::xywh(ox + pad, 164.0, cw, 178.0),
+        card_features: RectF::xywh(ox + pad, 164.0, cw, 216.0),
         seg_app_mode: RectF::xywh(inner_x, 192.0, inner_w, 30.0),
+        seg_translation_model: RectF::xywh(inner_x + 118.0, 338.0, inner_w - 118.0, 30.0),
         feature_rows: [
             RectF::xywh(inner_x, 230.0, inner_w / 2.0 - 6.0, 25.0),
             RectF::xywh(inner_x + inner_w / 2.0 + 6.0, 230.0, inner_w / 2.0 - 6.0, 25.0),
@@ -230,29 +233,29 @@ fn compute_settings_layout(_page: Page) -> SettingsLayout {
             RectF::xywh(inner_x + inner_w - 38.0, 307.5, 38.0, 20.0),
         ],
 
-        card_system: RectF::xywh(ox + pad, 352.0, cw, 184.0),
+        card_system: RectF::xywh(ox + pad, 390.0, cw, 184.0),
         switch_rows: [
-            RectF::xywh(inner_x, 382.0, inner_w, 25.0),
-            RectF::xywh(inner_x, 407.0, inner_w, 25.0),
-            RectF::xywh(inner_x, 432.0, inner_w, 25.0),
-            RectF::xywh(inner_x, 457.0, inner_w, 25.0),
+            RectF::xywh(inner_x, 420.0, inner_w, 25.0),
+            RectF::xywh(inner_x, 445.0, inner_w, 25.0),
+            RectF::xywh(inner_x, 470.0, inner_w, 25.0),
+            RectF::xywh(inner_x, 495.0, inner_w, 25.0),
         ],
         switches: [
-            RectF::xywh(inner_x + inner_w - 38.0, 384.5, 38.0, 20.0),
-            RectF::xywh(inner_x + inner_w - 38.0, 409.5, 38.0, 20.0),
-            RectF::xywh(inner_x + inner_w - 38.0, 434.5, 38.0, 20.0),
-            RectF::xywh(inner_x + inner_w - 38.0, 459.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 422.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 447.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 472.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 497.5, 38.0, 20.0),
         ],
-        divider_y: 486.0,
-        update_status: RectF::xywh(inner_x, 491.0, 224.0, 20.0),
-        update_progress: RectF::xywh(inner_x, 509.0, 224.0, 3.5),
-        paths_line: RectF::xywh(inner_x, 515.0, inner_w, 16.0),
-        btn_update: RectF::xywh(inner_x + inner_w - 172.0, 490.0, 90.0, 22.0),
-        btn_release_notes: RectF::xywh(inner_x + inner_w - 78.0, 490.0, 78.0, 22.0),
+        divider_y: 524.0,
+        update_status: RectF::xywh(inner_x, 529.0, 224.0, 20.0),
+        update_progress: RectF::xywh(inner_x, 547.0, 224.0, 3.5),
+        paths_line: RectF::xywh(inner_x, 553.0, inner_w, 16.0),
+        btn_update: RectF::xywh(inner_x + inner_w - 172.0, 528.0, 90.0, 22.0),
+        btn_release_notes: RectF::xywh(inner_x + inner_w - 78.0, 528.0, 78.0, 22.0),
 
-        btn_import: RectF::xywh(ox + pad, 548.0, 168.0, 32.0),
-        btn_exit: RectF::xywh(ox + CONTENT_W - pad - 208.0, 548.0, 92.0, 32.0),
-        btn_minimize: RectF::xywh(ox + CONTENT_W - pad - 108.0, 548.0, 108.0, 32.0),
+        btn_import: RectF::xywh(ox + pad, 586.0, 168.0, 32.0),
+        btn_exit: RectF::xywh(ox + CONTENT_W - pad - 208.0, 586.0, 92.0, 32.0),
+        btn_minimize: RectF::xywh(ox + CONTENT_W - pad - 108.0, 586.0, 108.0, 32.0),
     }
 }
 
@@ -298,6 +301,14 @@ fn hit_test_layout(layout: &SettingsLayout, page: Page, x: f32, y: f32) -> Optio
             for (idx, seg) in segmented_rects(layout.seg_app_mode, 2).into_iter().enumerate() {
                 if seg.contains(x, y) {
                     return Some(ControlId::AppModeSeg(idx));
+                }
+            }
+            for (idx, seg) in segmented_rects(layout.seg_translation_model, 2)
+                .into_iter()
+                .enumerate()
+            {
+                if seg.contains(x, y) {
+                    return Some(ControlId::TranslationModelSeg(idx));
                 }
             }
             let feature_ids = [
@@ -357,7 +368,7 @@ const HOME_FOCUS_ORDER: [ControlId; 8] = [
     ControlId::LangSeg(0),
 ];
 
-const SETTINGS_FOCUS_ORDER: [ControlId; 20] = [
+const SETTINGS_FOCUS_ORDER: [ControlId; 21] = [
     ControlId::NavHome,
     ControlId::NavSettings,
     ControlId::MicSelector,
@@ -371,6 +382,7 @@ const SETTINGS_FOCUS_ORDER: [ControlId; 20] = [
     ControlId::SwitchHistory,
     ControlId::SwitchLiveTranscribe,
     ControlId::SwitchLiveTranslate,
+    ControlId::TranslationModelSeg(0),
     ControlId::SwitchLive,
     ControlId::SwitchSound,
     ControlId::SwitchAutostart,
@@ -925,6 +937,17 @@ fn activate_control(st: &mut SettingsState, id: ControlId) {
                 st.invalidate();
             }
         }
+        ControlId::TranslationModelSeg(idx) => {
+            if let Some(&model) = TranslationModel::all().get(idx)
+                && st.config.translation_model != model
+            {
+                st.config.translation_model = model;
+                let _ = st
+                    .action_tx
+                    .send(SettingsAction::ConfigUpdated(st.config.clone()));
+                st.invalidate();
+            }
+        }
         ControlId::SwitchVoiceCommands => {
             st.config.voice_control_enabled = !st.config.voice_control_enabled;
             let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
@@ -1390,6 +1413,29 @@ fn paint_settings(st: &mut SettingsState) {
             );
         }
 
+        draw_text(
+            rt,
+            "Translation model",
+            &res.fmt_body,
+            RectF::xywh(l.card_features.left + 12.0, l.seg_translation_model.top, 112.0, 30.0),
+            if st.config.is_advanced() { p.text_primary } else { p.text_muted },
+        );
+        let model_labels = [
+            TranslationModel::Bergamot.label_en(),
+            TranslationModel::Opus.label_en(),
+        ];
+        let model_idx = TranslationModel::all()
+            .iter()
+            .position(|&m| m == st.config.translation_model)
+            .unwrap_or(0);
+        let hovered_model = match st.hovered {
+            Some(ControlId::TranslationModelSeg(i)) => Some(i),
+            _ => None,
+        };
+        draw_segmented(
+            rt, res, l.seg_translation_model, &model_labels, model_idx, hovered_model,
+            matches!(st.focused, Some(ControlId::TranslationModelSeg(_))), false, &p,
+        );
 
         draw_card(rt, l.card_system, SettingsLayoutMetrics::CARD_RADIUS, &p);
         let sec3 = RectF::xywh(l.card_system.left + 12.0, l.card_system.top + 8.0, 240.0, 16.0);

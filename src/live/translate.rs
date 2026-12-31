@@ -1,13 +1,16 @@
-//! Offline English -> Persian translation (OPUS-MT, ONNX int8).
-//! The ~372 MB model pack is downloaded once, on first enable, into the
-//! app-data dir and verified by SHA-256; afterwards translation is fully
-//! offline. Model: Helsinki-NLP OPUS-MT (Apache-2.0), ONNX int8 export
-//! by parseh/opus-mt-deu_eng_fra_por_spa-iir at a pinned revision.
+//! Offline Persian <-> English translation. Two user-selectable
+//! engines: Mozilla Bergamot (light, ~18 MB per direction, MPL-2.0,
+//! pure-Rust inference in bergamot.rs) and OPUS-MT ONNX int8 (quality,
+//! ~372 MB per direction, Apache-2.0). Model packs download once, on
+//! first use, into the app-data dir and are verified by SHA-256;
+ //! afterwards translation is fully offline.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+use super::bergamot::Bergamot;
+use crate::storage::config::TranslationModel;
 use crate::storage::paths;
 use crate::update::transport::{compute_file_sha256, download_file_with_progress};
 
@@ -65,19 +68,47 @@ fn pack(direction: Direction) -> Pack {
     }
 }
 
+struct BergamotPack {
+    dir_name: &'static str,
+    // (file name, url, sha256)
+    files: [(&'static str, &'static str, &'static str); 2],
+    bytes: u64,
+}
+
+fn bergamot_pack(direction: Direction) -> BergamotPack {
+    // Mozilla Remote Settings attachments, pinned locations + hashes.
+    match direction {
+        Direction::EnFa => BergamotPack {
+            dir_name: "bergamot-en-fa",
+            files: [
+                ("model.bin", "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models/8e412aee-68b4-46cd-aa00-1e7357db24c1.bin", "456ad3952bcc59d208c76baba4dcef340ee4239416bd760d6fec27f9a16228f8"),
+                ("vocab.spm", "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models/203a10f4-6885-49c2-89e3-e7a4f3e3e738.spm", "6435d3d9d766159fe192ab90892540b438ad7adb7ab4ea4049f68d0b4cdea3bd"),
+            ],
+            bytes: 17_984_184,
+        },
+        Direction::FaEn => BergamotPack {
+            dir_name: "bergamot-fa-en",
+            files: [
+                ("model.bin", "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models/f4aff749-de66-43df-864e-0593eb932a5a.bin", "aa326306c177e11129de5bfeba518abc499c0b6005492766748a9c9ea6f4c712"),
+                ("vocab.spm", "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models/b6d1420e-9622-4f1f-8997-6731d8a9fd73.spm", "bf36943053883d6c0fc98c2985f676a0a37042e796bad0e3df0a813d9d5393f4"),
+            ],
+            bytes: 17_984_204,
+        },
+    }
+}
+
 const ORT_ZIP_URL: &str =
     "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-win-x64-1.22.0.zip";
 const ORT_ZIP_SHA: &str = "174c616efc0271194488642a72f1a514e01487da4dfe84c49296d66e40ebe0da";
 const ORT_DLL_SHA: &str = "579b636403983254346a5c1d80bd28f1519cd1e284cd204f8d4ff41f8d711559";
 const ORT_ZIP_BYTES: u64 = 73_000_000;
 
-pub fn model_dir_for(direction: Direction) -> PathBuf {
-    paths::app_data_dir_resolved()
-        .join("models")
-        .join(pack(direction).dir_name)
-}
-pub fn model_dir() -> PathBuf {
-    model_dir_for(Direction::EnFa)
+pub fn model_dir_for(choice: TranslationModel, direction: Direction) -> PathBuf {
+    let dir_name = match choice {
+        TranslationModel::Bergamot => bergamot_pack(direction).dir_name,
+        TranslationModel::Opus => pack(direction).dir_name,
+    };
+    paths::app_data_dir_resolved().join("models").join(dir_name)
 }
 fn ort_dll() -> PathBuf {
     paths::app_data_dir_resolved()
@@ -85,16 +116,21 @@ fn ort_dll() -> PathBuf {
         .join("onnxruntime.dll")
 }
 
-pub fn model_ready_for(direction: Direction) -> bool {
-    pack(direction)
-        .files
-        .iter()
-        .all(|(name, _)| model_dir_for(direction).join(name).is_file())
-        && ort_dll().is_file()
-}
-pub fn model_ready(dir: &Path) -> bool {
-    let _ = dir;
-    model_ready_for(Direction::EnFa)
+pub fn model_ready_for(choice: TranslationModel, direction: Direction) -> bool {
+    let dir = model_dir_for(choice, direction);
+    match choice {
+        TranslationModel::Bergamot => bergamot_pack(direction)
+            .files
+            .iter()
+            .all(|(name, _, _)| dir.join(name).is_file()),
+        TranslationModel::Opus => {
+            pack(direction)
+                .files
+                .iter()
+                .all(|(name, _)| dir.join(name).is_file())
+                && ort_dll().is_file()
+        }
+    }
 }
 
 /// Extract one deflated entry from a zip file (local headers only).
@@ -158,50 +194,65 @@ fn ensure_ort(cancel: &AtomicBool, progress: &mut impl FnMut(u64, u64)) -> Resul
 /// Download any missing model files (resumable at file granularity),
 /// verifying SHA-256. `progress(done_bytes, total_bytes)`.
 pub fn ensure_model_for(
+    choice: TranslationModel,
     direction: Direction,
     cancel: &AtomicBool,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<PathBuf, String> {
-    ensure_ort(cancel, &mut progress)?;
-    let pack = pack(direction);
-    let dir = model_dir_for(direction);
+    let dir = model_dir_for(choice, direction);
     std::fs::create_dir_all(&dir).map_err(|e| format!("model dir: {e}"))?;
-    let mut done: u64 = pack
-        .files
+    // (name, url, sha256)
+    let (files, total): (Vec<(&str, String, &str)>, u64) = match choice {
+        TranslationModel::Bergamot => {
+            let pack = bergamot_pack(direction);
+            (
+                pack.files
+                    .iter()
+                    .map(|(n, u, h)| (*n, u.to_string(), *h))
+                    .collect(),
+                pack.bytes,
+            )
+        }
+        TranslationModel::Opus => {
+            ensure_ort(cancel, &mut progress)?;
+            let pack = pack(direction);
+            (
+                pack.files
+                    .iter()
+                    .map(|(n, h)| (*n, format!("{}/{n}", pack.base), *h))
+                    .collect(),
+                pack.bytes,
+            )
+        }
+    };
+    let mut done: u64 = files
         .iter()
-        .map(|(n, _)| std::fs::metadata(dir.join(n)).map(|m| m.len()).unwrap_or(0))
+        .map(|(n, _, _)| std::fs::metadata(dir.join(n)).map(|m| m.len()).unwrap_or(0))
         .sum();
-    progress(done.min(pack.bytes), pack.bytes);
-    for (name, sha) in pack.files {
+    progress(done.min(total), total);
+    for (name, url, sha) in &files {
         let dest = dir.join(name);
-        if dest.is_file() && compute_file_sha256(&dest).is_ok_and(|h| h == sha) {
+        if dest.is_file() && compute_file_sha256(&dest).is_ok_and(|h| h == *sha) {
             continue;
         }
         let part = dir.join(format!("{name}.part"));
         let base_done = done;
-        download_file_with_progress(&format!("{}/{name}", pack.base), &part, cancel, |rx, _| {
-            progress((base_done + rx).min(pack.bytes), pack.bytes);
+        download_file_with_progress(url, &part, cancel, |rx, _| {
+            progress((base_done + rx).min(total), total);
         })?;
-        if compute_file_sha256(&part)? != sha {
+        if compute_file_sha256(&part)? != *sha {
             let _ = std::fs::remove_file(&part);
             return Err(format!("translation model {name} failed SHA-256 check"));
         }
         std::fs::rename(&part, &dest).map_err(|e| format!("model install: {e}"))?;
         done += std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
-        progress(done.min(pack.bytes), pack.bytes);
+        progress(done.min(total), total);
     }
     Ok(dir)
 }
 
-pub fn ensure_model(
-    cancel: &AtomicBool,
-    progress: impl FnMut(u64, u64),
-) -> Result<PathBuf, String> {
-    ensure_model_for(Direction::EnFa, cancel, progress)
-}
-
 #[cfg(target_os = "windows")]
-pub struct Translator {
+pub(crate) struct OpusTranslator {
     encoder: ort::session::Session,
     decoder: ort::session::Session,
     source: sentencepiece_rs::SentencePieceProcessor,
@@ -212,9 +263,9 @@ pub struct Translator {
 }
 
 #[cfg(target_os = "windows")]
-impl Translator {
-    pub fn load_for(direction: Direction) -> Result<Self, String> {
-        let dir_owned = model_dir_for(direction);
+impl OpusTranslator {
+    fn load_for(direction: Direction) -> Result<Self, String> {
+        let dir_owned = model_dir_for(TranslationModel::Opus, direction);
         let dir = &dir_owned;
         static ORT_INIT: std::sync::Once = std::sync::Once::new();
         ORT_INIT.call_once(|| {
@@ -246,7 +297,7 @@ impl Translator {
         })
     }
 
-    pub fn translate(&mut self, text: &str) -> Result<String, String> {
+    fn translate(&mut self, text: &str) -> Result<String, String> {
         let text = text.trim();
         if text.is_empty() {
             return Ok(String::new());
@@ -377,16 +428,44 @@ impl Translator {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
-pub struct Translator;
+pub(crate) enum Translator {
+    Bergamot(Bergamot),
+    #[cfg(target_os = "windows")]
+    Opus(Box<OpusTranslator>),
+}
 
-#[cfg(not(target_os = "windows"))]
 impl Translator {
-    pub fn load_for(_direction: Direction) -> Result<Self, String> {
-        Err("Live translate is available on Windows".into())
+    pub fn load_for(choice: TranslationModel, direction: Direction) -> Result<Self, String> {
+        match choice {
+            TranslationModel::Bergamot => {
+                let dir = model_dir_for(choice, direction);
+                Ok(Translator::Bergamot(Bergamot::load(
+                    &dir.join("model.bin"),
+                    &dir.join("vocab.spm"),
+                )?))
+            }
+            TranslationModel::Opus => {
+                #[cfg(target_os = "windows")]
+                {
+                    Ok(Translator::Opus(Box::new(OpusTranslator::load_for(
+                        direction,
+                    )?)))
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let _ = direction;
+                    Err("OPUS quality model is available on Windows".into())
+                }
+            }
+        }
     }
-    pub fn translate(&mut self, _text: &str) -> Result<String, String> {
-        Err("Live translate is available on Windows".into())
+
+    pub fn translate(&mut self, text: &str) -> Result<String, String> {
+        match self {
+            Translator::Bergamot(b) => b.translate(text),
+            #[cfg(target_os = "windows")]
+            Translator::Opus(o) => o.translate(text),
+        }
     }
 }
 
@@ -400,6 +479,14 @@ mod tests {
         for (_, sha) in pack(Direction::FaEn).files {
             assert_eq!(sha.len(), 64);
             assert!(sha.bytes().all(|b| b.is_ascii_hexdigit()));
+        }
+        for dir in [Direction::EnFa, Direction::FaEn] {
+            let pack = bergamot_pack(dir);
+            assert!(pack.bytes < 20_000_000);
+            for (_, url, sha) in pack.files {
+                assert!(url.starts_with("https://firefox-settings-attachments.cdn.mozilla.net/"));
+                assert_eq!(sha.len(), 64);
+            }
         }
     }
 }

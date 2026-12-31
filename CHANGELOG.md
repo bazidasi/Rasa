@@ -7,9 +7,12 @@
   games, meetings) streamed through tinyasr to a bottom subtitle
   overlay. Own Settings switch; works in Simple and Advanced.
 - **Live translate (Advanced):** English system audio -> Persian
-  subtitles (original above, translation below) with an offline
-  OPUS-MT ONNX int8 model pack downloaded once (~372 MB, SHA-256
-  verified) plus ONNX Runtime; fully offline afterwards.
+  subtitles (original above, translation below), translated offline.
+  Translation model is user-selectable in Settings: Bergamot (Mozilla
+  Firefox Translations, MPL-2.0) light default, ~18 MB per direction
+  (~36 MB both), pure-Rust inference; or OPUS-MT ONNX int8 quality
+  model (~372 MB per direction) plus ONNX Runtime. Chosen pack
+  downloads once, SHA-256 verified; fully offline afterwards.
 - **«ترجمه کن» command:** translate dictated speech (FA->EN or EN->FA,
   by script) and paste the translation; «<متن> ترجمه کن» in one
   utterance or «ترجمه کن» alone for the last dictation.

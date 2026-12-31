@@ -2,6 +2,7 @@
 //! -> tinyasr streaming -> bottom subtitle overlay, with optional
 //! offline English -> Persian translation under the original line.
 
+pub mod bergamot;
 pub mod loopback;
 pub mod translate;
 
@@ -13,7 +14,7 @@ use std::time::{Duration, Instant};
 use tinyasr::{Event, Models, Options, Session};
 
 use crate::asr::formatting::{append_words, compose_with_prefix};
-use crate::storage::config::LanguageMode;
+use crate::storage::config::{LanguageMode, TranslationModel};
 
 #[derive(Clone, Debug)]
 pub enum LiveEvent {
@@ -28,6 +29,7 @@ pub struct LiveHandle {
     stop: Arc<AtomicBool>,
     join: Option<JoinHandle<()>>,
     pub translate: bool,
+    pub model: TranslationModel,
 }
 
 impl LiveHandle {
@@ -36,18 +38,20 @@ impl LiveHandle {
         low_cpu: bool,
         language: LanguageMode,
         translate: bool,
+        model: TranslationModel,
         emit: Box<dyn Fn(LiveEvent) + Send + Sync>,
     ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let stop_t = stop.clone();
         let join = std::thread::Builder::new()
             .name("rasa-live".into())
-            .spawn(move || run(models, low_cpu, language, translate, stop_t, emit))
+            .spawn(move || run(models, low_cpu, language, translate, model, stop_t, emit))
             .ok();
         Self {
             stop,
             join,
             translate,
+            model,
         }
     }
 }
@@ -88,6 +92,7 @@ fn run(
     low_cpu: bool,
     language: LanguageMode,
     translate: bool,
+    model: TranslationModel,
     stop: Arc<AtomicBool>,
     emit: Box<dyn Fn(LiveEvent) + Send + Sync>,
 ) {
@@ -103,18 +108,23 @@ fn run(
     // then fully offline.
     let mut translator: Option<translate::Translator> = None;
     if translate {
-        let dir = translate::model_dir();
-        if !translate::model_ready(&dir) {
-            emit(LiveEvent::Status(
-                "Downloading offline translation model (372 MB, one time)…".into(),
-            ));
+        if !translate::model_ready_for(model, translate::Direction::EnFa) {
+            emit(LiveEvent::Status(format!(
+                "Downloading offline translation model ({} MB, one time)…",
+                model.download_mb()
+            )));
             let emit_ref = &emit;
-            let result = translate::ensure_model(&stop, |done, total| {
+            let result = translate::ensure_model_for(
+                model,
+                translate::Direction::EnFa,
+                &stop,
+                |done, total| {
                 let pct = if total > 0 { done * 100 / total } else { 0 };
-                emit_ref(LiveEvent::Status(format!(
-                    "Downloading offline translation model… {pct}%"
-                )));
-            });
+                    emit_ref(LiveEvent::Status(format!(
+                        "Downloading offline translation model… {pct}%"
+                    )));
+                },
+            );
             if let Err(e) = result {
                 if !stop.load(Ordering::Acquire) {
                     emit(LiveEvent::Error(format!("Translation model: {e}")));
@@ -122,7 +132,7 @@ fn run(
                 return;
             }
         }
-        match translate::Translator::load_for(translate::Direction::EnFa) {
+        match translate::Translator::load_for(model, translate::Direction::EnFa) {
             Ok(t) => translator = Some(t),
             Err(e) => {
                 emit(LiveEvent::Error(format!("Translation model: {e}")));
@@ -289,6 +299,7 @@ mod tests {
 /// English text, English speech -> Persian text. Downloads the needed
 /// offline model pack on first use.
 pub fn translate_text_auto(
+    model: TranslationModel,
     text: &str,
     cancel: &AtomicBool,
     progress: impl FnMut(u64, u64),
@@ -298,7 +309,7 @@ pub fn translate_text_auto(
     } else {
         translate::Direction::FaEn
     };
-    translate::ensure_model_for(direction, cancel, progress)?;
-    let mut tr = translate::Translator::load_for(direction)?;
+    translate::ensure_model_for(model, direction, cancel, progress)?;
+    let mut tr = translate::Translator::load_for(model, direction)?;
     tr.translate(text)
 }

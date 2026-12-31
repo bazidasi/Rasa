@@ -60,3 +60,14 @@ Third-Party Components, Models & License Notices
 Full dependency inventory and verbatim third-party license texts
 (Apache-2.0, MIT, MPL-2.0) are included in THIRD_PARTY_LICENSES.md.
 Exact locked versions of every Rust crate are recorded in Cargo.lock.
+
+6. Translation models (downloaded on first use, not bundled)
+   - Mozilla Bergamot / Firefox Translations Persian<->English models
+     (https://github.com/mozilla/translations), MPL-2.0. Default light
+     model, ~18 MB per direction, fetched from Mozilla Remote Settings
+     attachments and verified by SHA-256.
+   - Helsinki-NLP OPUS-MT (https://github.com/Helsinki-NLP/Opus-MT),
+     Apache-2.0, ONNX int8 export by parseh on Hugging Face at pinned
+     revisions. Optional quality model, ~372 MB per direction.
+   - ONNX Runtime (https://github.com/microsoft/onnxruntime), MIT,
+     downloaded only when the OPUS model is selected.

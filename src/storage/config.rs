@@ -71,6 +71,36 @@ impl AppMode {
     }
 }
 
+/// Offline Persian <-> English translation engine, chosen by the user
+/// in Settings. Bergamot is the light default; OPUS is the larger
+/// quality option. HPLT was evaluated but needs a CTranslate2 engine
+/// Rasa does not ship, so it is not offered as a broken choice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TranslationModel {
+    #[default]
+    Bergamot,
+    Opus,
+}
+
+impl TranslationModel {
+    pub fn all() -> [TranslationModel; 2] {
+        [TranslationModel::Bergamot, TranslationModel::Opus]
+    }
+    pub fn label_en(self) -> &'static str {
+        match self {
+            TranslationModel::Bergamot => "Bergamot · 36 MB",
+            TranslationModel::Opus => "OPUS · 372 MB",
+        }
+    }
+    /// Approximate one-direction download size, for status text.
+    pub fn download_mb(self) -> u64 {
+        match self {
+            TranslationModel::Bergamot => 18,
+            TranslationModel::Opus => 372,
+        }
+    }
+}
+
 /// Where the dictation pill appears.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OverlayPosition {
@@ -118,6 +148,8 @@ pub struct UserConfig {
     /// Live translate: English system audio -> Persian subtitles
     /// (Advanced; implies live transcribe).
     pub live_translate_enabled: bool,
+    /// Which offline translation model to download/use.
+    pub translation_model: TranslationModel,
 }
 
 impl Default for UserConfig {
@@ -147,6 +179,7 @@ impl Default for UserConfig {
             mixed_language_names_enabled: true,
             live_transcribe_enabled: false,
             live_translate_enabled: false,
+            translation_model: TranslationModel::Bergamot,
         }
     }
 }

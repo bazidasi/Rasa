@@ -10,11 +10,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, HHOOK, KBDLLHOOKSTRUCT, LLKHF_INJECTED, SetWindowsHookExW, UnhookWindowsHookEx,
-    WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    CallNextHookEx, HHOOK, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSLLHOOKSTRUCT, SetWindowsHookExW,
+    UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
+    WM_SYSKEYUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 
-use crate::hotkey::binding::{HotkeyBinding, TriggerMode};
+use crate::hotkey::binding::{HotkeyBinding, TriggerMode, VK_XBUTTON1, VK_XBUTTON2};
 use crate::hotkey::state::{DictationPhase, HotkeyCommand, HotkeyStateMachine, KeyInputEvent};
 
 static HOOK_STATE: Mutex<Option<HookShared>> = Mutex::new(None);
@@ -29,6 +30,7 @@ struct HookShared {
 /// Starts a global low-level keyboard hook in the current Win32 thread with a message loop.
 pub struct Win32KeyboardHook {
     hhook: HHOOK,
+    mouse_hhook: Option<HHOOK>,
     _stop_flag: Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -59,6 +61,12 @@ impl Win32KeyboardHook {
             )
         }
         .map_err(|e| format!("Failed to install WH_KEYBOARD_LL: {e}"))?;
+        // Side buttons (XButton1/2) never reach the keyboard hook; a mouse
+        // hook feeds them into the same state machine / capture channel.
+        let mouse_hhook = unsafe {
+            SetWindowsHookExW(WH_MOUSE_LL, Some(ll_mouse_proc), Some(module.into()), 0)
+        }
+        .ok();
 
         // Lifetime is tied to the app (Win32KeyboardHook in the coordinator),
         // never to any window's visibility (task §2).
@@ -94,6 +102,7 @@ impl Win32KeyboardHook {
 
         Ok(Self {
             hhook,
+            mouse_hhook,
             _stop_flag: stop_flag,
         })
     }
@@ -172,6 +181,9 @@ impl Drop for Win32KeyboardHook {
             .store(true, std::sync::atomic::Ordering::Relaxed);
         unsafe {
             let _ = UnhookWindowsHookEx(self.hhook);
+            if let Some(mouse) = self.mouse_hhook {
+                let _ = UnhookWindowsHookEx(mouse);
+            }
         }
         if let Ok(mut guard) = HOOK_STATE.lock() {
             *guard = None;
@@ -256,5 +268,46 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
         }
     }
 
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+unsafe extern "system" fn ll_mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 {
+        let msg = wparam.0 as u32;
+        if msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP {
+            let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
+            // mouseData high word: 1 = XBUTTON1, 2 = XBUTTON2.
+            let vk = match info.mouseData >> 16 {
+                1 => VK_XBUTTON1,
+                2 => VK_XBUTTON2,
+                _ => return unsafe { CallNextHookEx(None, code, wparam, lparam) },
+            };
+            let is_down = msg == WM_XBUTTONDOWN;
+            let suppress = {
+                let mut guard = HOOK_STATE.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(shared) = guard.as_mut() {
+                    let wants = shared.sm.wants_suppress(vk);
+                    let outcome = shared.sm.handle(KeyInputEvent {
+                        vk,
+                        is_down,
+                        is_injected: false,
+                        now_ms: shared.t0.elapsed().as_millis() as u64,
+                    });
+                    if let Some(cap_tx) = &shared.capture_tx {
+                        let _ = cap_tx.send((vk, is_down));
+                    }
+                    if let Some(cmd) = outcome.command {
+                        let _ = shared.tx.send(cmd);
+                    }
+                    wants || outcome.suppress_key
+                } else {
+                    false
+                }
+            };
+            if suppress {
+                return LRESULT(1);
+            }
+        }
+    }
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }

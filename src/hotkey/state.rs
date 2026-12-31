@@ -113,6 +113,12 @@ impl HotkeyStateMachine {
         self.capturing = capturing;
     }
 
+    /// True when `vk` is the bound trigger or a capture is in progress, so
+    /// the mouse hook can swallow side-button clicks (no browser back/fwd).
+    pub fn wants_suppress(&self, vk: u32) -> bool {
+        self.capturing || self.binding.key == Some(vk)
+    }
+
     pub fn mark_finalization_done(&mut self) {
         if self.phase == DictationPhase::Finalizing {
             self.phase = DictationPhase::Idle;

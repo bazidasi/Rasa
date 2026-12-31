@@ -81,6 +81,33 @@ fn app_target(canonical: &str) -> (String, String) {
         "spotify" => ("spotify", "Spotify"),
         "mediaplayer" => ("wmplayer", "Music"),
         "taskmanager" => ("taskmgr", "Activity Monitor"),
+        "localsend" => ("localsend", "LocalSend"),
+        "visualstudio" => ("devenv", "Visual Studio"),
+        "teams" => ("ms-teams:", "Microsoft Teams"),
+        "googledrive" => ("GoogleDriveFS", "Google Drive"),
+        "androidstudio" => ("studio64", "Android Studio"),
+        "obs" => ("obs64", "OBS"),
+        "vlc" => ("vlc", "VLC"),
+        "winrar" => ("winrar", "WinRAR"),
+        "7zip" => ("7zFM", "7-Zip"),
+        "discord" => ("discord", "Discord"),
+        "slack" => ("slack", "Slack"),
+        "zoom" => ("zoom", "zoom.us"),
+        "notion" => ("notion", "Notion"),
+        "figma" => ("figma", "Figma"),
+        "photoshop" => ("photoshop", "Adobe Photoshop"),
+        "illustrator" => ("illustrator", "Adobe Illustrator"),
+        "premiere" => ("premiere", "Adobe Premiere Pro"),
+        "aftereffects" => ("afterfx", "Adobe After Effects"),
+        "blender" => ("blender", "Blender"),
+        "steam" => ("steam", "Steam"),
+        "signal" => ("signal", "Signal"),
+        "skype" => ("skype", "Skype"),
+        "outlook" => ("outlook", "Microsoft Outlook"),
+        "onenote" => ("onenote", "Microsoft OneNote"),
+        "powertoys" => ("powertoys", "PowerToys"),
+        "controlpanel" => ("control", "System Settings"),
+        "snippingtool" => ("snippingtool", "Screenshot"),
         other => (other, other),
     };
     (win.to_string(), mac.to_string())
@@ -205,17 +232,22 @@ mod imp {
 
     pub fn scroll(notches: i32) -> Result<(), String> {
         wait_for_modifiers();
-        let input = INPUT {
-            r#type: INPUT_MOUSE,
-            Anonymous: INPUT_0 {
-                mi: MOUSEINPUT {
-                    mouseData: (notches * 120) as u32,
-                    dwFlags: MOUSEEVENTF_WHEEL,
-                    ..Default::default()
+        // One big wheel delta is ignored by some apps; send notch by notch.
+        for _ in 0..notches.unsigned_abs() {
+            let input = INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 {
+                    mi: MOUSEINPUT {
+                        mouseData: (notches.signum() * 120) as u32,
+                        dwFlags: MOUSEEVENTF_WHEEL,
+                        ..Default::default()
+                    },
                 },
-            },
-        };
-        send(&[input])
+            };
+            send(&[input])?;
+            thread::sleep(Duration::from_millis(30));
+        }
+        Ok(())
     }
 
     pub fn delete_sentence() -> Result<(), String> {
@@ -253,8 +285,39 @@ mod imp {
         Ok(())
     }
 
+    fn find_start_menu_shortcut(name: &str) -> Option<std::path::PathBuf> {
+        // Installed apps (LocalSend etc.) often have no App Paths entry, so
+        // ShellExecute("localsend") fails; their Start Menu .lnk works.
+        let want: String = name.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+        let mut roots = Vec::new();
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            roots.push(std::path::PathBuf::from(appdata).join("Microsoft\\Windows\\Start Menu\\Programs"));
+        }
+        if let Ok(program_data) = std::env::var("ProgramData") {
+            roots.push(std::path::PathBuf::from(program_data).join("Microsoft\\Windows\\Start Menu\\Programs"));
+        }
+        fn walk(dir: &std::path::Path, want: &str, depth: usize) -> Option<std::path::PathBuf> {
+            if depth > 4 { return None; }
+            for entry in std::fs::read_dir(dir).ok()?.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if let Some(found) = walk(&path, want, depth + 1) { return Some(found); }
+                } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
+                    let stem: String = path.file_stem().unwrap_or_default().to_string_lossy()
+                        .chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+                    if stem == want || stem.contains(want) { return Some(path); }
+                }
+            }
+            None
+        }
+        roots.iter().find_map(|r| walk(r, &want, 0))
+    }
+
     pub fn open_app(canonical: &str) -> Result<(), String> {
         let (target, _) = app_target(canonical);
+        let target = find_start_menu_shortcut(canonical)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or(target);
         let file = HSTRING::from(target.as_str());
         let result = unsafe {
             ShellExecuteW(

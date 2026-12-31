@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+pub const VK_XBUTTON1: u32 = 0x05;
+pub const VK_XBUTTON2: u32 = 0x06;
 pub const VK_BACK: u32 = 0x08;
 pub const VK_TAB: u32 = 0x09;
 pub const VK_RETURN: u32 = 0x0D;
@@ -206,6 +208,8 @@ pub fn is_modifier_vk(vk: u32) -> bool {
 
 pub fn vk_label(vk: u32) -> String {
     match vk {
+        VK_XBUTTON1 => "Mouse Side Button 1".into(),
+        VK_XBUTTON2 => "Mouse Side Button 2".into(),
         VK_SPACE => "Space".into(),
         VK_CAPITAL => "CapsLock".into(),
         VK_TAB => "Tab".into(),
@@ -389,6 +393,13 @@ mod tests {
         assert_eq!(b.display_label(), "Option + Command (⌥ + ⌘)");
         #[cfg(not(target_os = "macos"))]
         assert_eq!(b.display_label(), "Right Ctrl");
+    }
+
+    #[test]
+    fn mouse_side_button_binding_is_valid_and_labeled() {
+        let b = HotkeyBinding { modifiers: vec![], key: Some(VK_XBUTTON1) };
+        assert!(b.is_valid());
+        assert_eq!(b.display_label(), "Mouse Side Button 1");
     }
 
     #[test]

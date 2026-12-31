@@ -118,11 +118,48 @@ const KNOWN_APPS: &[(&[&str], &str)] = &[
     (&["اسپاتیفای", "spotify"], "spotify"),
     (&["پخش کننده", "media player"], "mediaplayer"),
     (&["تسک منیجر", "task manager"], "taskmanager"),
+    // Two-part / compound names: recognizer often splits them or hears the
+    // Persian pronunciation («لوکال سنت» for LocalSend).
+    (&["localsend", "local send", "لوکال سند", "لوکال سنت", "لوکال‌ سند"], "localsend"),
+    (&["visual studio", "ویژوال استودیو"], "visualstudio"),
+    (&["microsoft teams", "teams", "مایکروسافت تیمز", "تیمز"], "teams"),
+    (&["google drive", "گوگل درایو"], "googledrive"),
+    (&["google docs", "گوگل داکس"], "googledocs"),
+    (&["android studio", "اندروید استودیو"], "androidstudio"),
+    (&["obs studio", "obs", "او بی اس"], "obs"),
+    (&["vlc", "وی ال سی"], "vlc"),
+    (&["winrar", "وین رر", "وینرر"], "winrar"),
+    (&["7 zip", "7zip", "سون زیپ"], "7zip"),
+    (&["discord", "دیسکورد"], "discord"),
+    (&["slack", "اسلک"], "slack"),
+    (&["zoom", "زوم"], "zoom"),
+    (&["notion", "نوشن"], "notion"),
+    (&["figma", "فیگما"], "figma"),
+    (&["photoshop", "فتوشاپ"], "photoshop"),
+    (&["illustrator", "ایلاستریتور"], "illustrator"),
+    (&["premiere", "پریمیر"], "premiere"),
+    (&["after effects", "افتر افکتس", "افتر افکت"], "aftereffects"),
+    (&["blender", "بلندر"], "blender"),
+    (&["steam", "استیم"], "steam"),
+    (&["spotify", "اسپاتیفای"], "spotify"),
+    (&["signal", "سیگنال"], "signal"),
+    (&["skype", "اسکایپ"], "skype"),
+    (&["outlook", "اوتلوک"], "outlook"),
+    (&["onenote", "one note", "وان نوت"], "onenote"),
+    (&["power toys", "powertoys", "پاور تویز"], "powertoys"),
+    (&["windows terminal", "ویندوز ترمینال"], "terminal"),
+    (&["control panel", "کنترل پنل"], "controlpanel"),
+    (&["snipping tool", "اسنیپینگ تول"], "snippingtool"),
 ];
 
 fn resolve_app(spoken: &str) -> Option<String> {
+    // Space-insensitive: «local send», «localsend» and «لوکال‌سند» all match.
+    let squashed: String = spoken.chars().filter(|c| *c != ' ').collect();
     for (names, canonical) in KNOWN_APPS {
-        if names.contains(&spoken) {
+        if names.iter().any(|n| {
+            let n = normalize(n);
+            n == spoken || n.replace(' ', "") == squashed
+        }) {
             return Some((*canonical).to_string());
         }
     }
@@ -140,11 +177,30 @@ fn resolve_app(spoken: &str) -> Option<String> {
 /// longer variants are listed beside their short forms for readability.
 const PHRASES: &[(&[&str], ControlCommand)] = &[
     (
-        &["اسکرول کن", "پایین برو", "scroll down", "scroll"],
+        &[
+            "اسکرول کن",
+            "اسکرول",
+            "اسکرول کن پایین",
+            "اسکرول پایین",
+            "پایین اسکرول کن",
+            "اسکرول بزن",
+            "اسکرولش کن",
+            "برو پایین",
+            "پایین برو",
+            "scroll down",
+            "scroll",
+        ],
         ControlCommand::ScrollDown,
     ),
     (
-        &["بالا برو", "اسکرول بالا", "scroll up"],
+        &[
+            "بالا برو",
+            "برو بالا",
+            "اسکرول بالا",
+            "اسکرول کن بالا",
+            "بالا اسکرول کن",
+            "scroll up",
+        ],
         ControlCommand::ScrollUp,
     ),
     (&["صفحه پایین", "page down"], ControlCommand::PageDown),
@@ -249,6 +305,14 @@ pub fn parse_command(text: &str) -> Option<ControlCommand> {
             return Some(command.clone());
         }
     }
+    // Tolerant scroll patterns: word order / extra filler («صفحه رو اسکرول
+    // کن پایین», «یه کم اسکرول کن») still counts when اسکرول is present.
+    if norm.contains("اسکرول") || norm.contains("scroll") {
+        if norm.contains("بالا") || norm.contains("up") {
+            return Some(ControlCommand::ScrollUp);
+        }
+        return Some(ControlCommand::ScrollDown);
+    }
     // «[برنامه] X رو باز کن» / «X را باز کن» / "open X"
     if let Some(app) = norm
         .strip_suffix(" رو باز کن")
@@ -330,6 +394,35 @@ mod tests {
             None,
             "shell-ish names never launch"
         );
+    }
+
+    #[test]
+    fn two_part_app_names_parse() {
+        for phrase in [
+            "لوکال سنت رو باز کن",
+            "لوکال سند رو باز کن",
+            "برنامه لوکال‌سند رو باز کن",
+            "open local send",
+            "open localsend",
+            "ویژوال استودیو رو باز کن",
+        ] {
+            assert!(
+                matches!(parse_command(phrase), Some(ControlCommand::OpenApp(_))),
+                "{phrase}"
+            );
+        }
+        assert_eq!(
+            parse_command("لوکال سنت رو باز کن"),
+            Some(ControlCommand::OpenApp("localsend".into()))
+        );
+    }
+
+    #[test]
+    fn scroll_variants_parse() {
+        for phrase in ["اسکرول کن پایین", "اسکرول پایین", "صفحه رو اسکرول کن", "اسکرول"] {
+            assert_eq!(parse_command(phrase), Some(ControlCommand::ScrollDown), "{phrase}");
+        }
+        assert_eq!(parse_command("اسکرول کن بالا"), Some(ControlCommand::ScrollUp));
     }
 
     #[test]

@@ -1,5 +1,16 @@
 # История изменений (Changelog)
 
+## [0.3.1] - 2026-12-31
+
+### Fixed
+- Voice control: two-part app names («لوکال سنت» / "local send" -> LocalSend,
+  Visual Studio, Teams, ...) now resolve space-insensitively, and installed
+  apps launch via their Start Menu shortcut when no App Paths entry exists.
+- Scroll commands: «اسکرول کن پایین» and other word orders parse; wheel
+  events are sent notch by notch so apps don't ignore them.
+- Mouse side buttons (XButton1/2) can be captured as the dictation hotkey
+  in Settings and work as push-to-talk (browser back/forward suppressed).
+
 ## [0.3.0] - 2026-12-31
 
 ### Added

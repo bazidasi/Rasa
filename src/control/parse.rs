@@ -7,6 +7,9 @@ pub enum ControlCommand {
     /// Launch an app by spoken name (resolved to a known executable when
     /// possible, otherwise passed through if it looks like a program name).
     OpenApp(String),
+    /// Click/invoke a named on-screen control («ارسال رو بزن»). Resolved
+    /// against the foreground window's UI Automation tree on Windows.
+    ClickControl(String),
     ScrollDown,
     ScrollUp,
     PageDown,
@@ -39,6 +42,7 @@ impl ControlCommand {
     pub fn label(&self) -> String {
         match self {
             ControlCommand::OpenApp(app) => format!("▶ {app}"),
+            ControlCommand::ClickControl(name) => format!("🖱 {name}"),
             ControlCommand::ScrollDown => "⬇ اسکرول".into(),
             ControlCommand::ScrollUp => "⬆ اسکرول".into(),
             ControlCommand::PageDown => "⬇ صفحه".into(),
@@ -71,7 +75,7 @@ impl ControlCommand {
 /// Normalizes recognizer output for command matching: Arabic-script variants
 /// fold to Persian, ZWNJ becomes a space, punctuation is dropped, Latin is
 /// lower-cased.
-fn normalize(text: &str) -> String {
+pub(crate) fn normalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -293,6 +297,135 @@ const PHRASES: &[(&[&str], ControlCommand)] = &[
     ),
 ];
 
+/// Spoken Persian control names -> names English UIs actually expose via
+/// UI Automation, so «ارسال رو بزن» finds a "Send" button.
+const CONTROL_ALIASES: &[(&str, &[&str])] = &[
+    ("ارسال", &["send", "submit", "post"]),
+    ("ذخیره", &["save"]),
+    ("لغو", &["cancel", "discard"]),
+    ("بستن", &["close", "dismiss"]),
+    ("بعدی", &["next", "continue"]),
+    ("قبلی", &["previous", "back"]),
+    ("بازگشت", &["back", "return"]),
+    ("جستجو", &["search", "find"]),
+    ("ورود", &["sign in", "log in", "login"]),
+    ("ثبت", &["submit", "register", "sign up", "save"]),
+    ("تایید", &["ok", "confirm", "apply", "yes"]),
+    ("حذف", &["delete", "remove", "trash"]),
+    ("دانلود", &["download"]),
+    ("آپلود", &["upload"]),
+    ("پخش", &["play"]),
+    ("توقف", &["pause", "stop"]),
+    ("تنظیمات", &["settings", "options", "preferences"]),
+    ("جدید", &["new", "create", "add"]),
+    ("ویرایش", &["edit"]),
+    ("کپی", &["copy"]),
+    ("اشتراک", &["share"]),
+    ("پسندیدم", &["like"]),
+    ("دنبال کردن", &["follow"]),
+    ("خرید", &["buy", "purchase", "checkout"]),
+    ("پرداخت", &["pay", "checkout"]),
+    ("شروع", &["start", "begin", "get started"]),
+    ("ادامه", &["continue", "resume"]),
+    ("بله", &["yes", "ok"]),
+    ("نه", &["no"]),
+    ("خانه", &["home"]),
+    ("پروفایل", &["profile", "account"]),
+    ("پیام", &["message", "messages", "chat"]),
+    ("اعلان", &["notifications", "alerts"]),
+    ("منو", &["menu"]),
+    ("بیشتر", &["more", "show more", "see more"]),
+    ("کمتر", &["less", "show less"]),
+    ("باز کردن", &["open"]),
+    ("افزودن", &["add", "insert"]),
+    ("چاپ", &["print"]),
+    ("خروج", &["exit", "quit", "sign out", "log out"]),
+    ("بروزرسانی", &["update", "refresh", "reload"]),
+    ("به روزرسانی", &["update", "refresh", "reload"]),
+];
+
+/// How well a spoken control name matches a UI Automation element name.
+/// `None` = no plausible match. Higher is better; exact name beats alias,
+/// alias beats substring, substring beats shared tokens. Pure/testable.
+pub(crate) fn control_name_score(spoken: &str, candidate: &str) -> Option<u32> {
+    let spoken = normalize(spoken);
+    let candidate = normalize(candidate);
+    if spoken.is_empty() || candidate.is_empty() {
+        return None;
+    }
+    if spoken == candidate {
+        return Some(100);
+    }
+    // Persian spoken name against an English UI (and vice versa).
+    for (fa, english) in CONTROL_ALIASES {
+        if spoken == *fa && english.contains(&candidate.as_str()) {
+            return Some(90);
+        }
+        if candidate == *fa && english.contains(&spoken.as_str()) {
+            return Some(90);
+        }
+    }
+    // «ارسال پیام» spoken, element named just «ارسال» (or the reverse).
+    if candidate.starts_with(&spoken) || spoken.starts_with(&candidate) {
+        return Some(70);
+    }
+    if candidate.contains(&spoken) || spoken.contains(&candidate) {
+        return Some(60);
+    }
+    for (fa, english) in CONTROL_ALIASES {
+        if spoken == *fa && english.iter().any(|e| candidate.contains(e)) {
+            return Some(55);
+        }
+    }
+    let spoken_tokens: Vec<&str> = spoken.split_whitespace().collect();
+    let shared = spoken_tokens
+        .iter()
+        .filter(|t| candidate.split_whitespace().any(|c| c == **t))
+        .count();
+    if shared > 0 && shared * 2 >= spoken_tokens.len() {
+        return Some(30 + shared as u32);
+    }
+    None
+}
+
+/// «[دکمه] X رو بزن» / «روی X کلیک کن» / "click X" -> named control.
+/// The name is 1-4 words; pronouns and bare filler never click anything.
+fn parse_click(norm: &str) -> Option<ControlCommand> {
+    let name = [
+        " رو کلیک کن",
+        " را کلیک کن",
+        " کلیک کن",
+        " رو فشار بده",
+        " را فشار بده",
+        " فشار بده",
+        " رو بزن",
+        " را بزن",
+        " رو انتخاب کن",
+        " را انتخاب کن",
+    ]
+    .iter()
+    .find_map(|suffix| norm.strip_suffix(suffix))
+    .or_else(|| norm.strip_prefix("click "))
+    .or_else(|| norm.strip_prefix("press "))?;
+    let mut name = name.trim();
+    for prefix in ["روی ", "دکمه ی ", "دکمه ", "گزینه ", "لینک ", "the ", "button "] {
+        if let Some(rest) = name.strip_prefix(prefix) {
+            name = rest.trim();
+        }
+    }
+    let words = name.split_whitespace().count();
+    if words == 0
+        || words > 4
+        || matches!(
+            name,
+            "این" | "اون" | "آن" | "اینجا" | "اونجا" | "دکمه" | "همه" | "it" | "this" | "that"
+        )
+    {
+        return None;
+    }
+    Some(ControlCommand::ClickControl(name.to_string()))
+}
+
 /// Parses a final utterance. `Some` only when the whole utterance is a
 /// command; anything else returns `None` and is typed as dictation.
 pub fn parse_command(text: &str) -> Option<ControlCommand> {
@@ -329,7 +462,7 @@ pub fn parse_command(text: &str) -> Option<ControlCommand> {
     {
         return Some(ControlCommand::OpenApp(target));
     }
-    None
+    parse_click(&norm)
 }
 
 /// Wake word «رسا» as a whole token anywhere in a partial.
@@ -472,6 +605,41 @@ mod tests {
         assert!(is_stop_phrase("سلام دنیا رسا تمام"));
         assert_eq!(strip_wake_and_stop("رسا سلام دنیا رسا تمام"), "سلام دنیا");
         assert_eq!(strip_wake_and_stop("سلام دنیا"), "سلام دنیا");
+    }
+
+    #[test]
+    fn click_named_control_parses() {
+        for (phrase, name) in [
+            ("ارسال رو بزن", "ارسال"),
+            ("دکمه ارسال رو بزن", "ارسال"),
+            ("روی ذخیره کلیک کن", "ذخیره"),
+            ("گزینه تنظیمات رو انتخاب کن", "تنظیمات"),
+            ("click send", "send"),
+            ("press the save button", "save button"),
+        ] {
+            assert_eq!(
+                parse_command(phrase),
+                Some(ControlCommand::ClickControl(name.into())),
+                "{phrase}"
+            );
+        }
+        // Pronouns / bare filler / dictation never click.
+        assert_eq!(parse_command("اینو بزن"), None);
+        assert_eq!(parse_command("حرف بزن"), None);
+        assert_eq!(parse_command("گفتم ارسال رو بزن ولی نزد"), None);
+    }
+
+    #[test]
+    fn control_name_scoring() {
+        assert_eq!(control_name_score("ارسال", "ارسال"), Some(100));
+        assert_eq!(control_name_score("ارسال", "Send"), Some(90));
+        assert_eq!(control_name_score("send", "ارسال"), Some(90));
+        assert_eq!(control_name_score("ذخیره", "Save changes"), Some(55));
+        assert!(control_name_score("ارسال", "Cancel").is_none());
+        assert!(
+            control_name_score("ارسال", "ارسال").unwrap()
+                > control_name_score("ارسال", "ارسال پیام").unwrap()
+        );
     }
 
     #[test]

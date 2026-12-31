@@ -116,8 +116,11 @@ fn app_target(canonical: &str) -> (String, String) {
 pub fn execute(command: &ControlCommand) -> Result<(), String> {
     match command {
         ControlCommand::OpenApp(app) => imp::open_app(app),
+        ControlCommand::ClickControl(name) => imp::click_control(name),
         ControlCommand::ScrollDown => imp::scroll(-3),
         ControlCommand::ScrollUp => imp::scroll(3),
+        ControlCommand::PageDown => imp::page(true),
+        ControlCommand::PageUp => imp::page(false),
         ControlCommand::MinimizeWindow => imp::minimize(),
         ControlCommand::MaximizeWindow => imp::maximize(),
         ControlCommand::DeleteSentence => imp::delete_sentence(),
@@ -136,8 +139,8 @@ mod imp {
 
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-        MAPVK_VK_TO_VSC, MOUSEEVENTF_WHEEL, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
+        GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+        MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
         VK_A, VK_BACK, VK_C, VK_CONTROL, VK_D, VK_DOWN, VK_ESCAPE, VK_F, VK_F4, VK_LEFT, VK_LWIN,
         VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RWIN, VK_S, VK_SHIFT, VK_TAB, VK_UP, VK_V,
         VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP, VK_X, VK_Z,
@@ -231,23 +234,25 @@ mod imp {
     }
 
     pub fn scroll(notches: i32) -> Result<(), String> {
-        wait_for_modifiers();
-        // One big wheel delta is ignored by some apps; send notch by notch.
-        for _ in 0..notches.unsigned_abs() {
-            let input = INPUT {
-                r#type: INPUT_MOUSE,
-                Anonymous: INPUT_0 {
-                    mi: MOUSEINPUT {
-                        mouseData: (notches.signum() * 120) as u32,
-                        dwFlags: MOUSEEVENTF_WHEEL,
-                        ..Default::default()
-                    },
-                },
-            };
-            send(&[input])?;
-            thread::sleep(Duration::from_millis(30));
+        // Stage 1: real ScrollPattern via UI Automation, verified by the
+        // scroll percent actually moving; wheel at window center only as
+        // the fallback (cursor position no longer decides the target).
+        if crate::control::uia::scroll_uia(notches, false) {
+            return Ok(());
         }
-        Ok(())
+        crate::control::uia::wheel_at_window_center(notches)
+    }
+
+    pub fn page(down: bool) -> Result<(), String> {
+        let notches = if down { -1 } else { 1 };
+        if crate::control::uia::scroll_uia(notches, true) {
+            return Ok(());
+        }
+        send_chord(&[if down { Key::PageDown } else { Key::PageUp }])
+    }
+
+    pub fn click_control(name: &str) -> Result<(), String> {
+        crate::control::uia::click_control(name)
     }
 
     pub fn delete_sentence() -> Result<(), String> {
@@ -444,6 +449,16 @@ mod imp {
         Ok(())
     }
 
+    pub fn page(down: bool) -> Result<(), String> {
+        send_chord(&[if down { Key::PageDown } else { Key::PageUp }])
+    }
+
+    pub fn click_control(_name: &str) -> Result<(), String> {
+        // Named controls use Windows UI Automation (stage 1); macOS
+        // Accessibility (AXUIElement) is a later stage.
+        Err("Named controls need Windows for now".into())
+    }
+
     pub fn delete_sentence() -> Result<(), String> {
         // Cmd+Shift+Left selects to line start, then Backspace.
         send_chord(&[Key::Primary, Key::Shift, Key::Left])?;
@@ -508,6 +523,12 @@ mod imp {
         Err("Voice control needs Windows or macOS".into())
     }
     pub fn scroll(_notches: i32) -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn page(_down: bool) -> Result<(), String> {
+        Err("Voice control needs Windows or macOS".into())
+    }
+    pub fn click_control(_name: &str) -> Result<(), String> {
         Err("Voice control needs Windows or macOS".into())
     }
     pub fn delete_sentence() -> Result<(), String> {

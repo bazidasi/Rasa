@@ -1,5 +1,20 @@
 # История изменений (Changelog)
 
+## [0.3.5] - 2026-12-31
+
+### Added
+- Stage 1 "eyes" for voice control on Windows: UI Automation. «ارسال رو
+  بزن» / "click send" finds the named control in the foreground window's
+  accessibility tree (Persian spoken names match English UIs), invokes it
+  (Invoke/Toggle/Selection/Expand/Legacy patterns), verifies an observable
+  change, and retries with a physical click at the control center when
+  invoking was impossible or changed nothing.
+- Scroll/page commands now use the real ScrollPattern (focused element's
+  ancestors, then the largest scrollable pane), verify the scroll percent
+  moved, retry via SetScrollPercent, and only then fall back to a wheel
+  over the foreground window's center — cursor position no longer decides
+  whether scrolling works.
+
 ## [0.3.4] - 2026-12-31
 
 ### Fixed

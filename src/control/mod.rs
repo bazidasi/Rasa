@@ -10,6 +10,8 @@
 
 mod execute;
 mod parse;
+#[cfg(target_os = "windows")]
+pub(crate) mod uia;
 
 pub use execute::execute;
 pub use parse::{

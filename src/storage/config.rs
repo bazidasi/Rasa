@@ -80,6 +80,9 @@ pub struct UserConfig {
     /// Whole-utterance voice control («کپی کن», «کروم رو باز کن», ...).
     /// On by default; set false to always type commands as dictation.
     pub voice_control_enabled: bool,
+    /// Always-listen wake word «رسا» activates hands-free dictation;
+    /// «رسا تمام» ends it. Audio is processed locally, never uploaded.
+    pub wake_word_enabled: bool,
 }
 
 impl Default for UserConfig {
@@ -102,6 +105,7 @@ impl Default for UserConfig {
             overlay_scale_percent: 100,
             overlay_position: OverlayPosition::Cursor,
             voice_control_enabled: true,
+            wake_word_enabled: true,
         }
     }
 }

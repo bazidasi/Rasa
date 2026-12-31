@@ -332,6 +332,45 @@ pub fn parse_command(text: &str) -> Option<ControlCommand> {
     None
 }
 
+/// Wake word «رسا» as a whole token anywhere in a partial.
+pub fn contains_wake_word(text: &str) -> bool {
+    normalize(text).split_whitespace().any(|t| t == "رسا" || t == "rasa")
+}
+
+/// Stop phrases ending a hands-free / wake-activated session.
+pub fn is_stop_phrase(text: &str) -> bool {
+    let norm = normalize(text);
+    ["رسا تمام", "تمام شد رسا", "رسا پایان", "پایان رسا"]
+        .iter()
+        .any(|p| norm == *p || norm.ends_with(&format!(" {p}")))
+}
+
+/// Removes the wake word (and anything before it) and a trailing stop
+/// phrase from final text, so only the dictated content is typed.
+pub fn strip_wake_and_stop(text: &str) -> String {
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let start = tokens
+        .iter()
+        .position(|t| normalize(t) == "رسا" || normalize(t) == "rasa")
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    let mut kept: Vec<&str> = tokens[start..].to_vec();
+    // Trailing stop phrase: «رسا تمام» / «تمام شد» at the very end.
+    let norm_tail: Vec<String> = kept.iter().map(|t| normalize(t)).collect();
+    for phrase in [&["رسا", "تمام"][..], &["تمام", "شد"][..], &["رسا", "پایان"][..]] {
+        if norm_tail.len() >= phrase.len()
+            && norm_tail[norm_tail.len() - phrase.len()..]
+                .iter()
+                .map(String::as_str)
+                .eq(phrase.iter().copied())
+        {
+            kept.truncate(kept.len() - phrase.len());
+            break;
+        }
+    }
+    kept.join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -423,6 +462,16 @@ mod tests {
             assert_eq!(parse_command(phrase), Some(ControlCommand::ScrollDown), "{phrase}");
         }
         assert_eq!(parse_command("اسکرول کن بالا"), Some(ControlCommand::ScrollUp));
+    }
+
+    #[test]
+    fn wake_and_stop_words() {
+        assert!(contains_wake_word("رسا سلام"));
+        assert!(contains_wake_word("هی رسا، کپی کن"));
+        assert!(!contains_wake_word("رسانه"));
+        assert!(is_stop_phrase("سلام دنیا رسا تمام"));
+        assert_eq!(strip_wake_and_stop("رسا سلام دنیا رسا تمام"), "سلام دنیا");
+        assert_eq!(strip_wake_and_stop("سلام دنیا"), "سلام دنیا");
     }
 
     #[test]

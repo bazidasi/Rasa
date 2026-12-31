@@ -1,5 +1,14 @@
 # История изменений (Changelog)
 
+## [0.3.3] - 2026-12-31
+
+### Added
+- Wake word «رسا»: always-listen (local only, rotating 30s session)
+  activates hands-free dictation; «رسا تمام» ends it. Disable with
+  `wake_word_enabled: false` in config.
+- Instant voice commands execute from live partials (two identical
+  consecutive partials) without waiting for key release.
+
 ## [0.3.2] - 2026-12-31
 
 ### Added

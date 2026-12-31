@@ -15,7 +15,10 @@ use crate::asr::worker::{AsrCommand, AsrUiEvent, AsrWorkerHandle};
 use crate::audio::capture::{AudioCaptureHandle, CaptureOutcome};
 use crate::audio::chime;
 use crate::clipboard::paste::{PasteOutcome, WindowTarget, current_target, paste_text_and_restore};
-use crate::control::{execute as execute_control, parse_command};
+use crate::control::{
+    contains_wake_word, execute as execute_control, is_stop_phrase, parse_command,
+    strip_wake_and_stop,
+};
 use crate::hotkey::PlatformKeyboardHook;
 use crate::hotkey::state::HotkeyCommand;
 use crate::storage::autostart::sync_autostart;
@@ -164,6 +167,12 @@ pub(crate) struct AppCoordinator {
     /// True while the in-app DICTATE NOW box owns the current session:
     /// no paste target, works while paused, results go to the Settings box.
     box_session: bool,
+    /// Always-listen wake-word session («رسا») in progress, overlay hidden.
+    wake_listening: bool,
+    /// Current session was activated by the wake word (hands-free).
+    wake_activated: bool,
+    /// Instant command seen in partials: (label, consecutive sightings).
+    instant_pending: Option<(String, u8)>,
     capture_started_at: Option<Instant>,
     capture_target: Option<WindowTarget>,
     draft_path: Option<PathBuf>,
@@ -324,6 +333,9 @@ impl AppCoordinator {
             active_cancel_flag: None,
             active_recording: None,
             box_session: false,
+            wake_listening: false,
+            wake_activated: false,
+            instant_pending: None,
             capture_started_at: None,
             capture_target: None,
             draft_path,
@@ -393,6 +405,23 @@ impl AppCoordinator {
 
     fn on_ui_tick(&mut self) {
         self.drain_events();
+        // Wake word: keep a hidden listening session while idle; rotate it
+        // every 30s so the temp recording stays bounded.
+        if self.wake_listening
+            && self.capture_started_at.is_some_and(|t| t.elapsed() >= Duration::from_secs(30))
+        {
+            self.cancel_dictation();
+        } else if self.state == DictationState::Idle
+            && self.config.wake_word_enabled
+            && !self.paused
+            && self.mic_test_audio.is_none()
+        {
+            self.start_dictation();
+            if self.state == DictationState::Capturing {
+                self.wake_listening = true;
+                self.overlay.hide();
+            }
+        }
         self.drain_audio();
         if let Ok(mut rx_guard) = HOTKEY_CAPTURE_RX.try_lock()
             && rx_guard.is_some()
@@ -549,7 +578,7 @@ impl AppCoordinator {
             && self
                 .capture_started_at
                 .is_some_and(|start| start.elapsed() >= HANDS_FREE_LIMIT)
-            && PlatformKeyboardHook::is_hands_free()
+            && (PlatformKeyboardHook::is_hands_free() || self.wake_activated)
         {
             log_event(
                 LogLevel::Info,
@@ -572,7 +601,7 @@ impl AppCoordinator {
     }
 
     fn set_tray_state(&mut self) {
-        let icon = if self.state == DictationState::Capturing {
+        let icon = if self.state == DictationState::Capturing && !self.wake_listening {
             IconState::Listening
         } else if self.paused {
             IconState::Paused
@@ -621,6 +650,12 @@ impl AppCoordinator {
     }
 
     fn on_hotkey_command(&mut self, cmd: HotkeyCommand) {
+        if self.wake_listening {
+            if cmd == HotkeyCommand::StartRecording && !self.paused {
+                self.activate_wake_session();
+            }
+            return;
+        }
         match cmd {
             HotkeyCommand::StartRecording if !self.paused && self.state == DictationState::Idle => {
                 self.stop_mic_test();
@@ -635,6 +670,16 @@ impl AppCoordinator {
             HotkeyCommand::CancelRecording => self.cancel_dictation(),
             _ => {}
         }
+    }
+
+    fn activate_wake_session(&mut self) {
+        self.wake_listening = false;
+        self.wake_activated = true;
+        self.capture_target = current_target();
+        self.overlay_model.phase = OverlayPhase::Listening;
+        self.overlay_model.live_text = "رسا…".into();
+        self.overlay.update(self.overlay_model.clone());
+        chime::play_start(self.config.sound_cues);
     }
 
     fn begin_asr(&mut self, recording: Arc<Recording>) {
@@ -887,8 +932,50 @@ impl AppCoordinator {
                         DictationState::Capturing | DictationState::Recognizing { .. }
                     )
                 {
+                    if self.wake_listening {
+                        if contains_wake_word(&text) {
+                            self.activate_wake_session();
+                        }
+                        return;
+                    }
                     if self.box_session {
                         self.settings.set_dictate_partial(&text);
+                    }
+                    // Stop word ends hands-free without touching the key.
+                    if self.state == DictationState::Capturing && is_stop_phrase(&text) {
+                        let target = self.original_target();
+                        self.stop_capture(target, false);
+                        chime::play_stop(self.config.sound_cues);
+                        return;
+                    }
+                    // Instant commands: execute from partials, no key
+                    // release needed. Two identical consecutive partials
+                    // guard against recognizer flicker.
+                    if self.state == DictationState::Capturing
+                        && self.config.voice_control_enabled
+                        && !self.box_session
+                    {
+                        let stripped = strip_wake_and_stop(&text);
+                        if let Some(command) = parse_command(&stripped) {
+                            let label = command.label();
+                            let count = match &self.instant_pending {
+                                Some((l, c)) if *l == label => c + 1,
+                                _ => 1,
+                            };
+                            if count >= 2 {
+                                self.instant_pending = None;
+                                self.session_status =
+                                    Some(OverlayPhase::Notice(label.clone()));
+                                thread::spawn(move || {
+                                    let _ = execute_control(&command);
+                                });
+                                self.cancel_dictation();
+                                return;
+                            }
+                            self.instant_pending = Some((label, count));
+                        } else {
+                            self.instant_pending = None;
+                        }
                     }
                     self.overlay_model.live_text = text;
                     self.overlay.update(self.overlay_model.clone());
@@ -904,6 +991,11 @@ impl AppCoordinator {
                 }
                 let DictationState::Recognizing { paste_target } = self.state else {
                     return;
+                };
+                let text = if self.wake_activated {
+                    strip_wake_and_stop(&text)
+                } else {
+                    text
                 };
                 let transcript_saved = self.active_recording.as_ref().is_some_and(|recording| {
                     recording.has_audio() && recording.save_text(&text).is_ok()
@@ -1041,6 +1133,9 @@ impl AppCoordinator {
 
     fn end_session(&mut self) {
         self.box_session = false;
+        self.wake_listening = false;
+        self.wake_activated = false;
+        self.instant_pending = None;
         self.active_cancel_flag = None;
         self.active_recording = None;
         self.capture_started_at = None;
@@ -1615,6 +1710,9 @@ mod win32_runner {
             active_cancel_flag: None,
             active_recording: None,
             box_session: false,
+            wake_listening: false,
+            wake_activated: false,
+            instant_pending: None,
             capture_started_at: None,
             capture_target: None,
             draft_path,

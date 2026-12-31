@@ -12,4 +12,6 @@ mod execute;
 mod parse;
 
 pub use execute::execute;
-pub use parse::{ControlCommand, parse_command};
+pub use parse::{
+    ControlCommand, contains_wake_word, is_stop_phrase, parse_command, strip_wake_and_stop,
+};

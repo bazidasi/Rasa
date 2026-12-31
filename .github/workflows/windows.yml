@@ -5,10 +5,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
-# Cancel superseded branch builds; never cancel a tag (release) build.
+# Cancel superseded builds, including a re-tagged release build: moving a
+# tag to a newer commit cancels the older run for that same tag.
 concurrency:
   group: windows-build-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: windows-latest

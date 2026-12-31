@@ -1,0 +1,28 @@
+name: release-notes
+
+# Applies docs/release-notes/vX.Y.Z.md to the matching GitHub release body.
+on:
+  push:
+    branches: [master]
+    paths:
+      - "docs/release-notes/**"
+      - ".github/workflows/release-notes.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in docs/release-notes/v*.md; do
+            tag="$(basename "$f" .md)"
+            echo "Updating $tag from $f"
+            gh release edit "$tag" --notes-file "$f"
+          done

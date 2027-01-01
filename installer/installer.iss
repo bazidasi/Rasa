@@ -43,6 +43,8 @@ WizardStyle=modern
 UninstallDisplayIcon={app}\{#AppExeName}
 ArchitecturesInstallIn64BitMode=x64compatible
 ShowTasksTreeLines=no
+CloseApplications=yes
+RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -70,8 +72,34 @@ Filename: "{app}\{#AppExeName}"; Description: "Launch rasa"; Flags: nowait posti
 
 [Registry]
 ; Optional autostart (task "autostart"): per-user Run key, no admin.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "rasa"; ValueData: """{app}\{#AppExeName}"""; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "rasa"; ValueData: """{app}\{#AppExeName}"""; Flags: uninsdeletevalue; Check: ShouldWriteAutostart
 
 [UninstallRun]
 ; Stop a running instance so uninstall can replace/delete the exe cleanly.
 Filename: "taskkill.exe"; Parameters: "/F /IM {#AppExeName}"; Flags: runhidden waituntilterminated; RunOnceId: "KillDictorFA"
+
+[Code]
+{ A running old instance holds rasa.exe locked and, via single-instance,
+  makes the freshly installed shortcut reopen the OLD process, so the app
+  keeps showing the old version after updating. Stop it before installing. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#AppExeName}',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(500);
+  Result := '';
+end;
+
+{ Keep autostart pointing at the installed exe: write the Run value when the
+  user selected the task OR an autostart entry already exists (possibly
+  pointing at an old portable copy). }
+function ShouldWriteAutostart: Boolean;
+var
+  Existing: String;
+begin
+  Result := WizardIsTaskSelected('autostart') or
+    RegQueryStringValue(HKCU,
+      'Software\Microsoft\Windows\CurrentVersion\Run', 'rasa', Existing);
+end;

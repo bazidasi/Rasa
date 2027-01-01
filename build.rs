@@ -26,11 +26,26 @@ fn main() {
 
 #[cfg(target_os = "windows")]
 fn windows_resources(manifest_dir: &std::path::Path) {
-    println!("cargo:rerun-if-changed=assets/dictor.rc");
     println!("cargo:rerun-if-changed=assets/dictor.ico");
-    embed_resource::compile("assets/dictor.rc", embed_resource::NONE)
+    println!("cargo:rerun-if-env-changed=CARGO_PKG_VERSION");
+    // Generate the version resource from Cargo.toml so the exe file version
+    // always matches the release (a stale hardcoded version made updated
+    // installs still report the old version in Windows file properties).
+    let version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".into());
+    let mut nums: Vec<&str> = version.split('.').collect();
+    while nums.len() < 3 { nums.push("0"); }
+    let icon = manifest_dir.join("assets").join("dictor.ico");
+    let rc = format!(
+        "101 ICON \"{icon}\"\n1 VERSIONINFO\nFILEVERSION {a},{b},{c},0\nPRODUCTVERSION {a},{b},{c},0\nFILEOS VOS_NT_WINDOWS32\nFILETYPE VFT_APP\nBEGIN\n BLOCK \"StringFileInfo\"\n BEGIN\n  BLOCK \"040904B0\"\n  BEGIN\n   VALUE \"FileDescription\", \"Rasa\"\n   VALUE \"OriginalFilename\", \"rasa.exe\"\n   VALUE \"ProductName\", \"Rasa\"\n   VALUE \"FileVersion\", \"{version}\"\n   VALUE \"ProductVersion\", \"{version}\"\n  END\n END\n BLOCK \"VarFileInfo\"\n BEGIN\n  VALUE \"Translation\", 0x0409, 1200\n END\nEND\n",
+        icon = icon.display().to_string().replace('\\', "/"),
+        a = nums[0], b = nums[1], c = nums[2],
+    );
+    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+    let rc_path = out_dir.join("rasa.rc");
+    std::fs::write(&rc_path, rc).expect("write generated version resource");
+    embed_resource::compile(&rc_path, embed_resource::NONE)
         .manifest_required()
-        .expect("compile Dictor icon and version resource");
+        .expect("compile Rasa icon and version resource");
 
     // Встраиваем Windows-манифест (Common Controls v6 + PerMonitorV2 DPI).
     let manifest = manifest_dir.join("assets").join("app.manifest");

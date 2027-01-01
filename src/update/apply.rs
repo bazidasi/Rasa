@@ -109,15 +109,15 @@ where
             .output()
             .map_err(|e| format!("Failed to run ditto for extraction: {e}"))?;
         if !unzip.status.success() {
-            return Err("Failed to extract Dictor-macos-arm64.zip".into());
+            return Err("Failed to extract Rasa-macos-arm64.zip".into());
         }
-        let app_dir = extract_dir.join("Dictor.app");
-        if !app_dir.join("Contents/MacOS/dictor").is_file() {
-            return Err("Extracted archive is missing Dictor.app/Contents/MacOS/dictor".into());
+        let app_dir = extract_dir.join("Rasa.app");
+        if !app_dir.join("Contents/MacOS/rasa").is_file() {
+            return Err("Extracted archive is missing Rasa.app/Contents/MacOS/rasa".into());
         }
         verify_macos_bundle(&app_dir)?;
         let current_bundle =
-            current_macos_app_bundle().unwrap_or_else(|| PathBuf::from("/Applications/Dictor.app"));
+            current_macos_app_bundle().unwrap_or_else(|| PathBuf::from("/Applications/Rasa.app"));
         (app_dir, current_bundle)
     };
 
@@ -355,7 +355,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
         if out.status.success() {
             return Ok(());
         }
-        Err("ditto failed to copy Dictor.app".into())
+        Err("ditto failed to copy Rasa.app".into())
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -662,7 +662,7 @@ mod windows_imp {
             return Ok(ApplyLaunchOutcome::TrampolineStarted);
         }
 
-        let download_name = format!("dictor-{}.exe", staged.tag);
+        let download_name = format!("rasa-{}.exe", staged.tag);
         let saved = copy_to_downloads(&staged.artifact_path, &download_name)?;
         let _ = std::fs::remove_dir_all(&staged.staging_dir);
         Ok(ApplyLaunchOutcome::SavedToDownloads(saved))
@@ -677,7 +677,7 @@ mod windows_imp {
             .target
             .file_name()
             .and_then(|n| n.to_str())
-            .unwrap_or("dictor-fa.exe");
+            .unwrap_or("rasa.exe");
         let bak_path = target_dir.join(format!("{file_name}.bak"));
 
         apply_and_verify_with_launcher(&args.target, &args.staged, &bak_path, |new_exe| {
@@ -740,7 +740,7 @@ mod macos_imp {
         if out.status.success() {
             Ok(())
         } else {
-            Err("codesign signature check failed for new Dictor.app".into())
+            Err("codesign signature check failed for new Rasa.app".into())
         }
     }
 
@@ -806,10 +806,10 @@ mod macos_imp {
         if is_macos_readonly_or_translocated(&effective_target) {
             match prompt_macos_dmg_install(&staged.tag) {
                 ReadonlyChoice::InstallApplications => {
-                    effective_target = PathBuf::from("/Applications/Dictor.app");
+                    effective_target = PathBuf::from("/Applications/Rasa.app");
                 }
                 ReadonlyChoice::SaveDownloads => {
-                    let name = format!("Dictor-macos-arm64-{}.zip", staged.tag);
+                    let name = format!("Rasa-macos-arm64-{}.zip", staged.tag);
                     let saved = copy_to_downloads(&staged.artifact_path, &name)?;
                     let _ = std::fs::remove_dir_all(&staged.staging_dir);
                     return Ok(ApplyLaunchOutcome::SavedToDownloads(saved));
@@ -823,15 +823,15 @@ mod macos_imp {
 
         let target_parent = effective_target
             .parent()
-            .ok_or("Failed to determine Dictor.app install directory")?;
+            .ok_or("Failed to determine Rasa.app install directory")?;
         if !is_dir_writable(target_parent) {
-            let name = format!("Dictor-macos-arm64-{}.zip", staged.tag);
+            let name = format!("Rasa-macos-arm64-{}.zip", staged.tag);
             let saved = copy_to_downloads(&staged.artifact_path, &name)?;
             let _ = std::fs::remove_dir_all(&staged.staging_dir);
             return Ok(ApplyLaunchOutcome::SavedToDownloads(saved));
         }
 
-        let helper_bin = staged.staged_app_path.join("Contents/MacOS/dictor");
+        let helper_bin = staged.staged_app_path.join("Contents/MacOS/rasa");
         let pid_str = std::process::id().to_string();
         let mut cmd = Command::new(&helper_bin);
         cmd.arg("--apply-update")
@@ -857,8 +857,8 @@ mod macos_imp {
         let target_parent = args
             .target
             .parent()
-            .ok_or("Dictor.app has no parent directory")?;
-        let bak_path = target_parent.join(format!(".Dictor.app.bak.{}", std::process::id()));
+            .ok_or("Rasa.app has no parent directory")?;
+        let bak_path = target_parent.join(format!(".Rasa.app.bak.{}", std::process::id()));
 
         let (old_adhoc, old_cdhash) = if args.target.exists() {
             read_codesign_identity(&args.target)
@@ -894,7 +894,7 @@ mod macos_imp {
                 .output()
                 .map_err(|e| format!("Failed to launch updated Dictor.app: {e}"))?;
             if !out.status.success() {
-                return Err("macOS open returned an error when launching updated Dictor.app".into());
+                return Err("macOS open returned an error when launching updated Rasa.app".into());
             }
             Ok(())
         })

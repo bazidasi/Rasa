@@ -12,7 +12,7 @@ use crossbeam_channel::{Sender, unbounded};
 use crate::storage::logger::{LogLevel, log_event};
 use crate::storage::paths;
 
-pub const REPO_URL: &str = "https://github.com/Nassami1/dictor-fa";
+pub const REPO_URL: &str = "https://github.com/bazidasi/Rasa";
 pub const CHECK_INTERVAL_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// Stable semantic version triple `MAJOR.MINOR.PATCH`.
@@ -42,15 +42,15 @@ pub fn current_version() -> SemVer {
 pub fn current_asset_name() -> &'static str {
     #[cfg(target_os = "windows")]
     {
-        "dictor-fa.exe"
+        "rasa.exe"
     }
     #[cfg(target_os = "macos")]
     {
-        "Dictor-macos-arm64.zip"
+        "Rasa-macos-arm64.zip"
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        "dictor-fa"
+        "rasa"
     }
 }
 
@@ -573,6 +573,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn update_target_points_at_rasa_release_assets() {
+        assert_eq!(REPO_URL, "https://github.com/bazidasi/Rasa");
+        let target = build_release_target("v0.4.6".into(), parse_semver("0.4.6").unwrap());
+        assert!(target.asset_url.starts_with("https://github.com/bazidasi/Rasa/releases/download/v0.4.6/"));
+        assert!(target.asset_name == "rasa.exe" || target.asset_name == "Rasa-macos-arm64.zip" || target.asset_name == "rasa");
+    }
+
+    #[test]
     fn parses_stable_semver_and_rejects_prereleases() {
         assert_eq!(
             parse_semver("v0.2.0"),
@@ -600,7 +608,7 @@ mod tests {
     #[test]
     fn parses_tag_from_github_redirect_url() {
         let parsed = parse_release_tag_from_url(
-            "https://github.com/Nassami1/dictor-fa/releases/tag/v0.3.1/?ref=1#top",
+            "https://github.com/bazidasi/Rasa/releases/tag/v0.4.6/?ref=1#top",
         );
         assert_eq!(
             parsed,
@@ -608,20 +616,20 @@ mod tests {
                 "v0.3.1".to_string(),
                 SemVer {
                     major: 0,
-                    minor: 3,
-                    patch: 1
+                    minor: 4,
+                    patch: 6
                 }
             ))
         );
-        assert!(parse_release_tag_from_url("https://github.com/Nassami1/dictor-fa/releases/tag/v0.4.0-rc1").is_none());
-        assert!(parse_release_tag_from_url("https://github.com/Nassami1/dictor-fa/releases").is_none());
+        assert!(parse_release_tag_from_url("https://github.com/Nassami1/Rasa/releases/tag/v0.4.0-rc1").is_none());
+        assert!(parse_release_tag_from_url("https://github.com/Nassami1/Rasa/releases").is_none());
     }
 
     #[test]
     fn parses_sha256sums_correctly() {
         let sample = "\
 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  dictor.exe
-ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789 *./Dictor-macos-arm64.zip
+ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789 *./Rasa-macos-arm64.zip
 deadbeef  bad.exe
 ";
         assert_eq!(
@@ -629,7 +637,7 @@ deadbeef  bad.exe
             Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
         );
         assert_eq!(
-            parse_sha256sums(sample, "Dictor-macos-arm64.zip").as_deref(),
+            parse_sha256sums(sample, "Rasa-macos-arm64.zip").as_deref(),
             Some("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")
         );
         assert!(parse_sha256sums(sample, "bad.exe").is_none());

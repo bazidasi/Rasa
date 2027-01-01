@@ -45,6 +45,8 @@ pub enum SettingsAction {
     CheckUpdates,
     InstallUpdate,
     OpenReleaseNotes,
+    DictateHold(bool),
+    DictateCopy,
 }
 
 struct SettingsState {

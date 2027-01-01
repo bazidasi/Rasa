@@ -36,7 +36,7 @@ fn windows_resources(manifest_dir: &std::path::Path) {
     while nums.len() < 3 { nums.push("0"); }
     let icon = manifest_dir.join("assets").join("dictor.ico");
     let rc = format!(
-        "101 ICON \"{icon}\"\n1 VERSIONINFO\nFILEVERSION {a},{b},{c},0\nPRODUCTVERSION {a},{b},{c},0\nFILEOS VOS_NT_WINDOWS32\nFILETYPE VFT_APP\nBEGIN\n BLOCK \"StringFileInfo\"\n BEGIN\n  BLOCK \"040904B0\"\n  BEGIN\n   VALUE \"FileDescription\", \"Rasa\"\n   VALUE \"OriginalFilename\", \"rasa.exe\"\n   VALUE \"ProductName\", \"Rasa\"\n   VALUE \"FileVersion\", \"{version}\"\n   VALUE \"ProductVersion\", \"{version}\"\n  END\n END\n BLOCK \"VarFileInfo\"\n BEGIN\n  VALUE \"Translation\", 0x0409, 1200\n END\nEND\n",
+        "#include <winver.h>\n101 ICON \"{icon}\"\n1 VERSIONINFO\nFILEVERSION {a},{b},{c},0\nPRODUCTVERSION {a},{b},{c},0\nFILEOS VOS_NT_WINDOWS32\nFILETYPE VFT_APP\nBEGIN\n BLOCK \"StringFileInfo\"\n BEGIN\n  BLOCK \"040904B0\"\n  BEGIN\n   VALUE \"FileDescription\", \"Rasa\"\n   VALUE \"OriginalFilename\", \"rasa.exe\"\n   VALUE \"ProductName\", \"Rasa\"\n   VALUE \"FileVersion\", \"{version}\"\n   VALUE \"ProductVersion\", \"{version}\"\n  END\n END\n BLOCK \"VarFileInfo\"\n BEGIN\n  VALUE \"Translation\", 0x0409, 1200\n END\nEND\n",
         icon = icon.display().to_string().replace('\\', "/"),
         a = nums[0], b = nums[1], c = nums[2],
     );

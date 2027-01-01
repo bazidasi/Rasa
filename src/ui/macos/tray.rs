@@ -33,6 +33,8 @@ pub enum TrayAction {
     RecoverRecording,
     ImportAudio,
     TriggerUpdate,
+    ShowPillTest,
+    About,
     Exit,
 }
 

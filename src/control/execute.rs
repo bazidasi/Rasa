@@ -78,6 +78,15 @@ fn chord(command: &ControlCommand) -> Option<&'static [Key]> {
         ControlCommand::MediaPrev => &[MediaPrev],
         ControlCommand::MediaStop => &[MediaStop],
         ControlCommand::Screenshot => &[Meta, Shift, Char('s')],
+        ControlCommand::ZoomIn => &[Primary, Char('+')],
+        ControlCommand::ZoomOut => &[Primary, Char('-')],
+        ControlCommand::ZoomReset => &[Primary, Char('0')],
+        ControlCommand::LockScreen => &[Meta, Char('l')],
+        ControlCommand::TaskView => &[Meta, Tab],
+        ControlCommand::SnapLeft => &[Meta, Left],
+        ControlCommand::SnapRight => &[Meta, Right],
+        ControlCommand::NextDesktop => &[Meta, Primary, Right],
+        ControlCommand::PrevDesktop => &[Meta, Primary, Left],
         _ => return None,
     })
 }
@@ -156,6 +165,37 @@ pub fn list_controls() -> Result<Vec<String>, String> {
     imp::show_controls()
 }
 
+/// Custom command action from config: "open:<app>" or a key chord like
+/// "ctrl+shift+s" / "alt+tab" / "win+d".
+fn run_custom(
+    action: &str,
+    send_chord: fn(&[Key]) -> Result<(), String>,
+    open_app: fn(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    if let Some(app) = action.strip_prefix("open:") {
+        return open_app(app.trim());
+    }
+    let mut keys = Vec::new();
+    for part in action.split('+') {
+        keys.push(match part.trim().to_ascii_lowercase().as_str() {
+            "ctrl" | "cmd" | "primary" => Key::Primary,
+            "alt" | "option" => Key::Alt,
+            "shift" => Key::Shift,
+            "win" | "meta" | "super" => Key::Meta,
+            "enter" => Key::Enter,
+            "esc" | "escape" => Key::Escape,
+            "tab" => Key::Tab,
+            "space" => Key::Char(' '),
+            other if other.chars().count() == 1 => Key::Char(other.chars().next().unwrap()),
+            other => return Err(format!("Unknown custom key: {other}")),
+        });
+    }
+    if keys.is_empty() {
+        return Err("Empty custom command".into());
+    }
+    send_chord(&keys)
+}
+
 pub fn execute(command: &ControlCommand) -> Result<(), String> {
     execute_with_options(command, true)
 }
@@ -196,6 +236,18 @@ pub fn execute_with_options(command: &ControlCommand, ui_automation: bool) -> Re
         ControlCommand::Correction(text) => imp::correction(text),
         ControlCommand::MediaPlay => imp::media_play(),
         ControlCommand::MediaPause => imp::media_pause(),
+        ControlCommand::RightClick => imp::mouse_click(true, false),
+        ControlCommand::DoubleClick => imp::mouse_click(false, true),
+        ControlCommand::BrightnessUp => imp::brightness(true),
+        ControlCommand::BrightnessDown => imp::brightness(false),
+        ControlCommand::WifiOff => imp::wifi(false),
+        ControlCommand::WifiOn => imp::wifi(true),
+        ControlCommand::CloseApp(app) => imp::close_app(app),
+        ControlCommand::ReadSelection => imp::read_selection(),
+        ControlCommand::Custom(action) => imp::custom(action),
+        ControlCommand::TranslateScreen | ControlCommand::OpenRasaSettings => {
+            Err("Handled by the coordinator".into())
+        }
         ControlCommand::TranslateText(_) => Err("Handled by the coordinator".into()),
         ControlCommand::ShowGuide => Err("Handled by the coordinator".into()),
         ControlCommand::RepeatLast | ControlCommand::StopListening => {
@@ -272,6 +324,10 @@ mod imp {
                 'v' => VK_V,
                 'x' => VK_X,
                 'z' => VK_Z,
+                'l' => VIRTUAL_KEY(0x4C),
+                '+' => VIRTUAL_KEY(0xBB),
+                '-' => VIRTUAL_KEY(0xBD),
+                '0' => VIRTUAL_KEY(0x30),
                 _ => VK_DOWN,
             },
         }
@@ -541,6 +597,78 @@ mod imp {
         roots.iter().find_map(|r| walk(r, &want, 0))
     }
 
+    pub fn mouse_click(right: bool, double: bool) -> Result<(), String> {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN,
+            MOUSEEVENTF_RIGHTUP, MOUSEINPUT,
+        };
+        let (down, up) = if right {
+            (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP)
+        } else {
+            (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP)
+        };
+        let mk = |flags| INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: flags, ..Default::default() } },
+        };
+        let clicks = if double { 2 } else { 1 };
+        for _ in 0..clicks {
+            send(&[mk(down), mk(up)])?;
+            thread::sleep(Duration::from_millis(60));
+        }
+        Ok(())
+    }
+
+    fn powershell(script: &str) -> Result<(), String> {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("PowerShell failed: {e}"))
+    }
+
+    pub fn brightness(up: bool) -> Result<(), String> {
+        let delta = if up { 10 } else { -10 };
+        powershell(&format!(
+            "$m=Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods; $c=(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness).CurrentBrightness; $m.WmiSetBrightness(1,[Math]::Max(0,[Math]::Min(100,$c+({delta}))))"
+        ))
+    }
+
+    pub fn wifi(on: bool) -> Result<(), String> {
+        // Disconnect/connect the current WLAN profile; no admin needed.
+        if on {
+            powershell("netsh wlan connect name=(netsh wlan show profiles | Select-String 'All User Profile' | Select-Object -First 1 | ForEach-Object { ($_ -split ':')[1].Trim() })")
+        } else {
+            powershell("netsh wlan disconnect")
+        }
+    }
+
+    pub fn close_app(canonical: &str) -> Result<(), String> {
+        let (target, _) = app_target(canonical);
+        if target.contains("://") || target.contains(':') {
+            return Err("Cannot close that app by name".into());
+        }
+        let exe = if target.ends_with(".exe") { target } else { format!("{target}.exe") };
+        powershell(&format!("taskkill /IM '{exe}'"))
+    }
+
+    pub fn read_selection() -> Result<(), String> {
+        send_chord(&[Key::Primary, Key::Char('c')])?;
+        thread::sleep(Duration::from_millis(150));
+        let text = crate::clipboard::paste::read_text_from_clipboard()?;
+        if text.trim().is_empty() {
+            return Err("متنی انتخاب نشده".into());
+        }
+        crate::clipboard::paste::copy_text_to_clipboard(&text)?;
+        powershell("Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Speak((Get-Clipboard -Raw))")
+    }
+
+    pub fn custom(action: &str) -> Result<(), String> {
+        super::run_custom(action, send_chord, open_app)
+    }
+
     pub fn open_app(canonical: &str) -> Result<(), String> {
         let (target, _) = app_target(canonical);
         let target = find_start_menu_shortcut(canonical)
@@ -624,6 +752,10 @@ mod imp {
                 'x' => 0x07,
                 'z' => 0x06,
                 'm' => 0x2E,
+                'l' => 0x25,
+                '+' => 0x18,
+                '-' => 0x1B,
+                '0' => 0x1D,
                 _ => 0x7D,
             },
         }
@@ -762,6 +894,41 @@ mod imp {
         send_chord(&[Key::Backspace])
     }
 
+    pub fn mouse_click(_right: bool, _double: bool) -> Result<(), String> {
+        Err("Mouse click commands need Windows for now".into())
+    }
+    pub fn brightness(_up: bool) -> Result<(), String> {
+        Err("Brightness command needs Windows for now".into())
+    }
+    pub fn wifi(on: bool) -> Result<(), String> {
+        let state = if on { "on" } else { "off" };
+        Command::new("networksetup")
+            .args(["-setairportpower", "en0", state])
+            .status()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    pub fn close_app(canonical: &str) -> Result<(), String> {
+        let (_, mac_name) = app_target(canonical);
+        Command::new("osascript")
+            .args(["-e", &format!("quit app \"{mac_name}\"")])
+            .status()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    pub fn read_selection() -> Result<(), String> {
+        send_chord(&[Key::Primary, Key::Char('c')])?;
+        thread::sleep(Duration::from_millis(150));
+        let text = crate::clipboard::paste::read_text_from_clipboard()?;
+        if text.trim().is_empty() {
+            return Err("متنی انتخاب نشده".into());
+        }
+        Command::new("say").arg(&text).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+    pub fn custom(action: &str) -> Result<(), String> {
+        super::run_custom(action, send_chord, open_app)
+    }
+
     pub fn minimize() -> Result<(), String> {
         send_chord(&[Key::Primary, Key::Char('m')])
     }
@@ -846,6 +1013,12 @@ mod imp {
     pub fn open_app(_canonical: &str) -> Result<(), String> {
         Err("Voice control needs Windows or macOS".into())
     }
+    pub fn mouse_click(_r: bool, _d: bool) -> Result<(), String> { Err("Voice control needs Windows or macOS".into()) }
+    pub fn brightness(_u: bool) -> Result<(), String> { Err("Voice control needs Windows or macOS".into()) }
+    pub fn wifi(_o: bool) -> Result<(), String> { Err("Voice control needs Windows or macOS".into()) }
+    pub fn close_app(_a: &str) -> Result<(), String> { Err("Voice control needs Windows or macOS".into()) }
+    pub fn read_selection() -> Result<(), String> { Err("Voice control needs Windows or macOS".into()) }
+    pub fn custom(_a: &str) -> Result<(), String> { Err("Voice control needs Windows or macOS".into()) }
     pub fn scroll_horizontal(_notches: i32) -> Result<(), String> {
         Err("Voice control needs Windows or macOS".into())
     }

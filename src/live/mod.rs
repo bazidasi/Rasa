@@ -3,6 +3,7 @@
 //! offline English -> Persian translation under the original line.
 
 pub mod bergamot;
+pub mod screen;
 pub mod loopback;
 pub mod translate;
 

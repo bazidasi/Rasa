@@ -67,6 +67,31 @@ pub enum ControlCommand {
     /// «ترجمه کن»: translate dictated text (empty = last dictation)
     /// and paste the translation. Handled by the coordinator.
     TranslateText(String),
+    // 0.5.0
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    RightClick,
+    DoubleClick,
+    LockScreen,
+    BrightnessUp,
+    BrightnessDown,
+    WifiOff,
+    WifiOn,
+    TaskView,
+    SnapLeft,
+    SnapRight,
+    NextDesktop,
+    PrevDesktop,
+    CloseApp(String),
+    /// «صفحه رو ترجمه کن»: OCR + overlay. Coordinator-handled.
+    TranslateScreen,
+    /// «تنظیمات رسا رو باز کن». Coordinator-handled.
+    OpenRasaSettings,
+    /// «متن رو بخون»: read selection aloud (SAPI on Windows).
+    ReadSelection,
+    /// User custom command action from config (key chord or app name).
+    Custom(String),
 }
 
 impl ControlCommand {
@@ -129,6 +154,26 @@ impl ControlCommand {
             ControlCommand::Correction(text) => format!("✏️ {text}"),
             ControlCommand::ShowGuide => "❓ راهنما".into(),
             ControlCommand::TranslateText(_) => "🌐 ترجمه".into(),
+            ControlCommand::ZoomIn => "🔍 زوم".into(),
+            ControlCommand::ZoomOut => "🔍 زوم کمتر".into(),
+            ControlCommand::ZoomReset => "🔍 زوم عادی".into(),
+            ControlCommand::RightClick => "🖱 راست‌کلیک".into(),
+            ControlCommand::DoubleClick => "🖱 دابل‌کلیک".into(),
+            ControlCommand::LockScreen => "🔒 قفل".into(),
+            ControlCommand::BrightnessUp => "☀ روشنایی بیشتر".into(),
+            ControlCommand::BrightnessDown => "☀ روشنایی کمتر".into(),
+            ControlCommand::WifiOff => "📶 وای‌فای قطع".into(),
+            ControlCommand::WifiOn => "📶 وای‌فای وصل".into(),
+            ControlCommand::TaskView => "🗂 همه پنجره‌ها".into(),
+            ControlCommand::SnapLeft => "◧ نیمه چپ".into(),
+            ControlCommand::SnapRight => "◨ نیمه راست".into(),
+            ControlCommand::NextDesktop => "🖥 دسکتاپ بعدی".into(),
+            ControlCommand::PrevDesktop => "🖥 دسکتاپ قبلی".into(),
+            ControlCommand::CloseApp(app) => format!("✕ بستن {app}"),
+            ControlCommand::TranslateScreen => "🌐 ترجمه صفحه".into(),
+            ControlCommand::OpenRasaSettings => "⚙ تنظیمات رسا".into(),
+            ControlCommand::ReadSelection => "🔊 خواندن متن".into(),
+            ControlCommand::Custom(a) => format!("⚡ {a}"),
         }
     }
 }
@@ -136,7 +181,7 @@ impl ControlCommand {
 /// Normalizes recognizer output for command matching: Arabic-script variants
 /// fold to Persian, ZWNJ becomes a space, punctuation is dropped, Latin is
 /// lower-cased.
-pub(crate) fn normalize(text: &str) -> String {
+pub fn normalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -459,6 +504,24 @@ const PHRASES: &[(&[&str], ControlCommand)] = &[
         &["چی میتونم بگم", "چی می تونم بگم", "چه فرمان هایی داری", "راهنما", "کمک", "help", "what can i say"],
         ControlCommand::ShowGuide,
     ),
+    (&["زوم کن", "بزرگتر کن", "zoom in"], ControlCommand::ZoomIn),
+    (&["زوم کمتر", "کوچیکتر کن", "zoom out"], ControlCommand::ZoomOut),
+    (&["زوم عادی", "زوم رو برگردون", "zoom reset"], ControlCommand::ZoomReset),
+    (&["راست کلیک کن", "راست کلیک", "right click"], ControlCommand::RightClick),
+    (&["دابل کلیک کن", "دابل کلیک", "دو بار کلیک کن", "double click"], ControlCommand::DoubleClick),
+    (&["قفل کن", "صفحه رو قفل کن", "lock", "lock screen"], ControlCommand::LockScreen),
+    (&["روشنایی رو زیاد کن", "روشنایی بیشتر", "brightness up"], ControlCommand::BrightnessUp),
+    (&["روشنایی رو کم کن", "روشنایی کمتر", "brightness down"], ControlCommand::BrightnessDown),
+    (&["وای فای رو قطع کن", "وایفای رو قطع کن", "wifi off", "wi fi off"], ControlCommand::WifiOff),
+    (&["وای فای رو وصل کن", "وایفای رو وصل کن", "wifi on", "wi fi on"], ControlCommand::WifiOn),
+    (&["همه پنجره ها رو نشون بده", "همه پنجره ها", "task view", "show all windows"], ControlCommand::TaskView),
+    (&["پنجره رو نصف کن چپ", "نیمه چپ", "snap left"], ControlCommand::SnapLeft),
+    (&["پنجره رو نصف کن راست", "نیمه راست", "snap right"], ControlCommand::SnapRight),
+    (&["دسکتاپ بعدی", "next desktop"], ControlCommand::NextDesktop),
+    (&["دسکتاپ قبلی", "previous desktop"], ControlCommand::PrevDesktop),
+    (&["صفحه رو ترجمه کن", "متن صفحه رو ترجمه کن", "translate screen", "translate the screen"], ControlCommand::TranslateScreen),
+    (&["تنظیمات رسا رو باز کن", "تنظیمات رسا", "open rasa settings"], ControlCommand::OpenRasaSettings),
+    (&["متن رو بخون", "اینو بخون", "بلند بخون", "read selection", "read this"], ControlCommand::ReadSelection),
 ];
 
 /// Spoken Persian control names -> names English UIs actually expose via
@@ -739,6 +802,10 @@ fn parse_correction(norm: &str) -> Option<ControlCommand> {
 /// «ترجمه کن» alone (translate last dictation), «<متن> ترجمه کن» and
 /// «ترجمه کن <متن>» / "translate <text>".
 fn parse_translate(text: &str, norm: &str) -> Option<ControlCommand> {
+    // «صفحه رو ترجمه کن» is screen translation, not dictation translation.
+    if norm.starts_with("صفحه") || norm.starts_with("متن صفحه") || norm.contains("translate screen") {
+        return None;
+    }
     for trigger in ["ترجمه کن", "ترجمه اش کن", "ترجمهش کن", "translate this", "translate it"] {
         if norm == trigger {
             return Some(ControlCommand::TranslateText(String::new()));
@@ -866,6 +933,20 @@ pub fn parse_command(text: &str) -> Option<ControlCommand> {
             .trim();
         if !name.is_empty() && name.split_whitespace().count() <= 4 {
             return Some(ControlCommand::ClickControl(name.to_string()));
+        }
+    }
+    // «[برنامه] X رو ببند» / "close X" -> close named app (known apps only,
+    // so a misheard sentence can never kill an arbitrary process).
+    if let Some(app) = norm
+        .strip_suffix(" رو ببند")
+        .or_else(|| norm.strip_suffix(" را ببند"))
+        .or_else(|| norm.strip_prefix("close "))
+    {
+        let app = app.strip_prefix("برنامه ").unwrap_or(app).trim();
+        if KNOWN_APPS.iter().any(|(names, _)| names.iter().any(|n| normalize(n) == app))
+            && let Some(target) = resolve_app(app)
+        {
+            return Some(ControlCommand::CloseApp(target));
         }
     }
     parse_click(&norm)

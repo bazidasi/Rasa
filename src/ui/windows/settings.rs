@@ -71,21 +71,36 @@ pub enum SettingsAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Home,
+    Commands,
+    Translate,
     Settings,
+}
+
+/// Feature-switch indices shown on each per-feature page (0.5.0):
+/// Commands = voice control family, Translate = live/screen translation,
+/// Settings (System) = everything else.
+fn feature_visible(page: Page) -> &'static [usize] {
+    match page {
+        Page::Commands => &[0, 1, 2, 3, 4, 5, 8, 9],
+        Page::Translate => &[6, 7, 10],
+        _ => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    }
 }
 
 impl Page {
     const fn title(self) -> &'static str {
         match self {
             Page::Home => "Home",
-            Page::Settings => "Settings",
+            Page::Commands => "Voice commands",
+            Page::Translate => "Translation",
+            Page::Settings => "System",
         }
     }
 
     const fn height(self) -> f32 {
         match self {
             Page::Home => 356.0,
-            Page::Settings => 684.0,
+            _ => 684.0,
         }
     }
 }
@@ -98,7 +113,11 @@ const RAIL_ITEM_H: f32 = 64.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ControlId {
     NavHome,
+    NavCommands,
+    NavTranslate,
     NavSettings,
+    FontSeg(usize),
+    OpacitySeg(usize),
     DictateBtn,
     DictateCopyBtn,
     DictateClearBtn,
@@ -119,6 +138,7 @@ enum ControlId {
     SwitchLiveTranslate,
     SwitchPersianFormatting,
     SwitchVoiceEmoji,
+    SwitchScreenTranslate,
     SwitchLive,
     SwitchSound,
     SwitchAutostart,
@@ -133,6 +153,8 @@ enum ControlId {
 #[derive(Clone, Copy, Debug)]
 struct SettingsLayout {
     rail_home: RectF,
+    rail_commands: RectF,
+    rail_translate: RectF,
     rail_settings: RectF,
     page_title: RectF,
     card_dictate: RectF,
@@ -155,8 +177,10 @@ struct SettingsLayout {
     card_features: RectF,
     seg_app_mode: RectF,
     seg_translation_model: RectF,
-    feature_rows: [RectF; 10],
-    feature_switches: [RectF; 10],
+    seg_font: RectF,
+    seg_opacity: RectF,
+    feature_rows: [RectF; 11],
+    feature_switches: [RectF; 11],
     card_system: RectF,
     switch_rows: [RectF; 4],
     switches: [RectF; 4],
@@ -184,7 +208,9 @@ fn compute_settings_layout(_page: Page) -> SettingsLayout {
 
     SettingsLayout {
         rail_home: RectF::xywh(0.0, 16.0, RAIL_W, RAIL_ITEM_H),
-        rail_settings: RectF::xywh(0.0, 16.0 + RAIL_ITEM_H + 8.0, RAIL_W, RAIL_ITEM_H),
+        rail_commands: RectF::xywh(0.0, 16.0 + (RAIL_ITEM_H + 8.0), RAIL_W, RAIL_ITEM_H),
+        rail_translate: RectF::xywh(0.0, 16.0 + (RAIL_ITEM_H + 8.0) * 2.0, RAIL_W, RAIL_ITEM_H),
+        rail_settings: RectF::xywh(0.0, 16.0 + (RAIL_ITEM_H + 8.0) * 3.0, RAIL_W, RAIL_ITEM_H),
         page_title: RectF::xywh(ox + pad, 16.0, cw, 28.0),
 
         // Home: Dictate now card (top) and Dictation card.
@@ -214,6 +240,8 @@ fn compute_settings_layout(_page: Page) -> SettingsLayout {
         card_features: RectF::xywh(ox + pad, 164.0, cw, 266.0),
         seg_app_mode: RectF::xywh(inner_x, 192.0, inner_w, 30.0),
         seg_translation_model: RectF::xywh(inner_x + 118.0, 388.0, inner_w - 118.0, 30.0),
+        seg_font: RectF::xywh(inner_x + 118.0, 470.0, inner_w - 118.0, 30.0),
+        seg_opacity: RectF::xywh(inner_x + 118.0, 510.0, inner_w - 118.0, 30.0),
         feature_rows: [
             RectF::xywh(inner_x, 230.0, inner_w / 2.0 - 6.0, 25.0),
             RectF::xywh(inner_x + inner_w / 2.0 + 6.0, 230.0, inner_w / 2.0 - 6.0, 25.0),
@@ -225,6 +253,7 @@ fn compute_settings_layout(_page: Page) -> SettingsLayout {
             RectF::xywh(inner_x + inner_w / 2.0 + 6.0, 305.0, inner_w / 2.0 - 6.0, 25.0),
             RectF::xywh(inner_x, 330.0, inner_w / 2.0 - 6.0, 25.0),
             RectF::xywh(inner_x + inner_w / 2.0 + 6.0, 330.0, inner_w / 2.0 - 6.0, 25.0),
+            RectF::xywh(inner_x, 355.0, inner_w / 2.0 - 6.0, 25.0),
         ],
         feature_switches: [
             RectF::xywh(inner_x + inner_w / 2.0 - 44.0, 232.5, 38.0, 20.0),
@@ -237,6 +266,7 @@ fn compute_settings_layout(_page: Page) -> SettingsLayout {
             RectF::xywh(inner_x + inner_w - 38.0, 307.5, 38.0, 20.0),
             RectF::xywh(inner_x + inner_w / 2.0 - 44.0, 332.5, 38.0, 20.0),
             RectF::xywh(inner_x + inner_w - 38.0, 332.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w / 2.0 - 44.0, 357.5, 38.0, 20.0),
         ],
 
         card_system: RectF::xywh(ox + pad, 440.0, cw, 184.0),
@@ -269,6 +299,12 @@ fn hit_test_layout(layout: &SettingsLayout, page: Page, x: f32, y: f32) -> Optio
     if layout.rail_home.contains(x, y) {
         return Some(ControlId::NavHome);
     }
+    if layout.rail_commands.contains(x, y) {
+        return Some(ControlId::NavCommands);
+    }
+    if layout.rail_translate.contains(x, y) {
+        return Some(ControlId::NavTranslate);
+    }
     if layout.rail_settings.contains(x, y) {
         return Some(ControlId::NavSettings);
     }
@@ -297,7 +333,7 @@ fn hit_test_layout(layout: &SettingsLayout, page: Page, x: f32, y: f32) -> Optio
                 }
             }
         }
-        Page::Settings => {
+        Page::Commands | Page::Translate | Page::Settings => {
             if layout.mic_selector.contains(x, y) {
                 return Some(ControlId::MicSelector);
             }
@@ -328,10 +364,23 @@ fn hit_test_layout(layout: &SettingsLayout, page: Page, x: f32, y: f32) -> Optio
                 ControlId::SwitchLiveTranslate,
                 ControlId::SwitchPersianFormatting,
                 ControlId::SwitchVoiceEmoji,
+                ControlId::SwitchScreenTranslate,
             ];
-            for (row, id) in layout.feature_rows.iter().zip(feature_ids) {
-                if row.contains(x, y) {
-                    return Some(id);
+            for (slot, &i) in feature_visible(page).iter().enumerate() {
+                if layout.feature_rows[slot].contains(x, y) {
+                    return Some(feature_ids[i]);
+                }
+            }
+            if page == Page::Translate {
+                for (idx, seg) in segmented_rects(layout.seg_font, 4).into_iter().enumerate() {
+                    if seg.contains(x, y) {
+                        return Some(ControlId::FontSeg(idx));
+                    }
+                }
+                for (idx, seg) in segmented_rects(layout.seg_opacity, 3).into_iter().enumerate() {
+                    if seg.contains(x, y) {
+                        return Some(ControlId::OpacitySeg(idx));
+                    }
                 }
             }
             let switch_ids = [
@@ -365,8 +414,10 @@ fn hit_test_layout(layout: &SettingsLayout, page: Page, x: f32, y: f32) -> Optio
     None
 }
 
-const HOME_FOCUS_ORDER: [ControlId; 8] = [
+const HOME_FOCUS_ORDER: [ControlId; 10] = [
     ControlId::NavHome,
+    ControlId::NavCommands,
+    ControlId::NavTranslate,
     ControlId::NavSettings,
     ControlId::DictateBtn,
     ControlId::DictateCopyBtn,
@@ -376,8 +427,10 @@ const HOME_FOCUS_ORDER: [ControlId; 8] = [
     ControlId::LangSeg(0),
 ];
 
-const SETTINGS_FOCUS_ORDER: [ControlId; 23] = [
+const SETTINGS_FOCUS_ORDER: [ControlId; 26] = [
     ControlId::NavHome,
+    ControlId::NavCommands,
+    ControlId::NavTranslate,
     ControlId::NavSettings,
     ControlId::MicSelector,
     ControlId::MicTestBtn,
@@ -392,6 +445,7 @@ const SETTINGS_FOCUS_ORDER: [ControlId; 23] = [
     ControlId::SwitchLiveTranslate,
     ControlId::SwitchPersianFormatting,
     ControlId::SwitchVoiceEmoji,
+    ControlId::SwitchScreenTranslate,
     ControlId::TranslationModelSeg(0),
     ControlId::SwitchLive,
     ControlId::SwitchSound,
@@ -436,12 +490,12 @@ struct SettingsState {
     pressed: Option<ControlId>,
     focused: Option<ControlId>,
     tracking_mouse: bool,
-    switch_anim: [f32; 14],
+    switch_anim: [f32; 15],
     anim_timer_active: bool,
 }
 
 impl SettingsState {
-    fn switch_targets(&self) -> [f32; 14] {
+    fn switch_targets(&self) -> [f32; 15] {
         [
             if self.config.voice_control_enabled { 1.0 } else { 0.0 },
             if self.config.ui_automation_enabled { 1.0 } else { 0.0 },
@@ -453,6 +507,7 @@ impl SettingsState {
             if self.config.live_translate_enabled { 1.0 } else { 0.0 },
             if self.config.persian_formatting_enabled { 1.0 } else { 0.0 },
             if self.config.voice_emoji_enabled { 1.0 } else { 0.0 },
+            if self.config.screen_translate_enabled { 1.0 } else { 0.0 },
             if self.config.show_live_text { 1.0 } else { 0.0 },
             if self.config.sound_cues { 1.0 } else { 0.0 },
             if self.config.autostart { 1.0 } else { 0.0 },
@@ -523,7 +578,7 @@ impl SettingsState {
     fn focus_order(&self) -> &'static [ControlId] {
         match self.page {
             Page::Home => &HOME_FOCUS_ORDER,
-            Page::Settings => &SETTINGS_FOCUS_ORDER,
+            _ => &SETTINGS_FOCUS_ORDER,
         }
     }
 
@@ -562,6 +617,7 @@ impl SettingsWindow {
                 if initial_config.live_translate_enabled { 1.0 } else { 0.0 },
                 if initial_config.persian_formatting_enabled { 1.0 } else { 0.0 },
                 if initial_config.voice_emoji_enabled { 1.0 } else { 0.0 },
+                if initial_config.screen_translate_enabled { 1.0 } else { 0.0 },
                 if initial_config.show_live_text { 1.0 } else { 0.0 },
                 if initial_config.sound_cues { 1.0 } else { 0.0 },
                 if initial_config.autostart { 1.0 } else { 0.0 },
@@ -857,11 +913,12 @@ fn show_mic_popup_menu(
 
 fn activate_control(st: &mut SettingsState, id: ControlId) {
     match id {
-        ControlId::NavHome | ControlId::NavSettings => {
-            let page = if id == ControlId::NavSettings {
-                Page::Settings
-            } else {
-                Page::Home
+        ControlId::NavHome | ControlId::NavCommands | ControlId::NavTranslate | ControlId::NavSettings => {
+            let page = match id {
+                ControlId::NavCommands => Page::Commands,
+                ControlId::NavTranslate => Page::Translate,
+                ControlId::NavSettings => Page::Settings,
+                _ => Page::Home,
             };
             let _ = unsafe { PostMessageW(Some(st.hwnd), WM_APP_SET_PAGE, WPARAM(page as usize), LPARAM(0)) };
         }
@@ -1015,6 +1072,21 @@ fn activate_control(st: &mut SettingsState, id: ControlId) {
             let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
             st.sync_anim_timer(); st.invalidate();
         }
+        ControlId::SwitchScreenTranslate => {
+            st.config.screen_translate_enabled = !st.config.screen_translate_enabled;
+            let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.sync_anim_timer(); st.invalidate();
+        }
+        ControlId::FontSeg(idx) => {
+            st.config.subtitle_font_size = [16, 20, 24, 28][idx.min(3)];
+            let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.invalidate();
+        }
+        ControlId::OpacitySeg(idx) => {
+            st.config.overlay_opacity_percent = [70, 85, 100][idx.min(2)];
+            let _ = st.action_tx.send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.invalidate();
+        }
         ControlId::SwitchLive => {
             st.config.show_live_text = !st.config.show_live_text;
             let _ = st
@@ -1151,7 +1223,25 @@ fn paint_settings(st: &mut SettingsState) {
             &p,
         );
         draw_nav_item(
-            rt, res, l.rail_settings, "Settings", IconKind::Settings,
+            rt, res, l.rail_commands, "Commands", IconKind::Settings,
+            NavVisual {
+                active: st.page == Page::Commands,
+                hovered: st.hovered == Some(ControlId::NavCommands),
+                focused: st.focused == Some(ControlId::NavCommands),
+            },
+            &p,
+        );
+        draw_nav_item(
+            rt, res, l.rail_translate, "Translate", IconKind::Settings,
+            NavVisual {
+                active: st.page == Page::Translate,
+                hovered: st.hovered == Some(ControlId::NavTranslate),
+                focused: st.focused == Some(ControlId::NavTranslate),
+            },
+            &p,
+        );
+        draw_nav_item(
+            rt, res, l.rail_settings, "System", IconKind::Settings,
             NavVisual {
                 active: st.page == Page::Settings,
                 hovered: st.hovered == Some(ControlId::NavSettings),
@@ -1338,8 +1428,9 @@ fn paint_settings(st: &mut SettingsState) {
         );
 
             }
-            Page::Settings => {
-        // Microphone card
+            Page::Commands | Page::Translate | Page::Settings => {
+        // Microphone card (System page only)
+        if st.page == Page::Settings {
         draw_card(rt, l.card_mic, SettingsLayoutMetrics::CARD_RADIUS, &p);
         let sec2 = RectF::xywh(l.card_mic.left + 12.0, l.card_mic.top + 8.0, 200.0, 16.0);
         draw_text(rt, "Microphone", &res.fmt_section, sec2, p.text_secondary);
@@ -1381,7 +1472,8 @@ fn paint_settings(st: &mut SettingsState) {
             &p,
         );
 
-        // Features card: mode + per-feature switches.
+        }
+        // Features card: mode + per-feature switches (per-feature pages).
         draw_card(rt, l.card_features, SettingsLayoutMetrics::CARD_RADIUS, &p);
         let secf = RectF::xywh(l.card_features.left + 12.0, l.card_features.top + 8.0, 320.0, 16.0);
         draw_text(rt, "Features — Simple is speech-to-text only", &res.fmt_section, secf, p.text_secondary);
@@ -1406,6 +1498,7 @@ fn paint_settings(st: &mut SettingsState) {
             "Live translate EN→FA",
             "Persian half-space + digits",
             "Voice emoji «ایموجی قلب»",
+            "Screen translate «صفحه رو ترجمه کن»",
         ];
         let feature_ids = [
             ControlId::SwitchVoiceCommands,
@@ -1418,13 +1511,14 @@ fn paint_settings(st: &mut SettingsState) {
             ControlId::SwitchLiveTranslate,
             ControlId::SwitchPersianFormatting,
             ControlId::SwitchVoiceEmoji,
+            ControlId::SwitchScreenTranslate,
         ];
-        for i in 0..10 {
-            let row = l.feature_rows[i];
+        for (slot, &i) in feature_visible(st.page).iter().enumerate() {
+            let row = l.feature_rows[slot];
             let label_r = RectF {
                 left: row.left,
                 top: row.top,
-                right: l.feature_switches[i].left - 8.0,
+                right: l.feature_switches[slot].left - 8.0,
                 bottom: row.bottom,
             };
             // In Simple mode the advanced-only switches are dimmed: their
@@ -1435,7 +1529,7 @@ fn paint_settings(st: &mut SettingsState) {
                 if dimmed { p.text_muted } else { p.text_primary },
             );
             draw_switch(
-                rt, l.feature_switches[i], st.switch_anim[i],
+                rt, l.feature_switches[slot], st.switch_anim[i],
                 st.hovered == Some(feature_ids[i]),
                 st.focused == Some(feature_ids[i]), &p,
             );
@@ -1465,6 +1559,26 @@ fn paint_settings(st: &mut SettingsState) {
             matches!(st.focused, Some(ControlId::TranslationModelSeg(_))), false, &p,
         );
 
+        if st.page == Page::Translate {
+            draw_card(rt, l.card_system, SettingsLayoutMetrics::CARD_RADIUS, &p);
+            draw_text(rt, "Subtitle / overlay customization", &res.fmt_section,
+                RectF::xywh(l.card_system.left + 12.0, l.card_system.top + 8.0, 320.0, 16.0), p.text_secondary);
+            draw_text(rt, "Font size", &res.fmt_body,
+                RectF::xywh(l.card_system.left + 12.0, l.seg_font.top, 112.0, 30.0), p.text_primary);
+            let font_idx = [16u32, 20, 24, 28].iter().position(|&v| v == st.config.subtitle_font_size).unwrap_or(1);
+            draw_segmented(rt, res, l.seg_font, &["16", "20", "24", "28"], font_idx,
+                match st.hovered { Some(ControlId::FontSeg(i)) => Some(i), _ => None },
+                matches!(st.focused, Some(ControlId::FontSeg(_))), false, &p);
+            draw_text(rt, "Overlay opacity", &res.fmt_body,
+                RectF::xywh(l.card_system.left + 12.0, l.seg_opacity.top, 112.0, 30.0), p.text_primary);
+            let op_idx = [70u32, 85, 100].iter().position(|&v| v == st.config.overlay_opacity_percent).unwrap_or(1);
+            draw_segmented(rt, res, l.seg_opacity, &["70%", "85%", "100%"], op_idx,
+                match st.hovered { Some(ControlId::OpacitySeg(i)) => Some(i), _ => None },
+                matches!(st.focused, Some(ControlId::OpacitySeg(_))), false, &p);
+            draw_text(rt, "Say «صفحه رو ترجمه کن» — Persian appears over the original text. Esc closes.",
+                &res.fmt_caption, RectF::xywh(l.card_system.left + 12.0, 560.0, 400.0, 32.0), p.text_muted);
+        }
+        if st.page == Page::Settings {
         draw_card(rt, l.card_system, SettingsLayoutMetrics::CARD_RADIUS, &p);
         let sec3 = RectF::xywh(l.card_system.left + 12.0, l.card_system.top + 8.0, 240.0, 16.0);
         draw_text(rt, "System and updates", &res.fmt_section, sec3, p.text_secondary);
@@ -1498,7 +1612,7 @@ fn paint_settings(st: &mut SettingsState) {
                 label_r,
                 p.text_primary,
             );
-            draw_switch(rt, l.switches[i], st.switch_anim[i + 10], hovered, focused, &p);
+            draw_switch(rt, l.switches[i], st.switch_anim[i + 11], hovered, focused, &p);
         }
 
         if let Some(div_b) = brush(rt, p.border) {
@@ -1570,6 +1684,7 @@ fn paint_settings(st: &mut SettingsState) {
             &p,
         );
 
+        }
         // Command bar
         draw_button(
             rt,
@@ -1717,10 +1832,11 @@ unsafe extern "system" fn settings_wnd_proc(
             WM_APP_SET_PAGE => {
                 let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
                 if let Some(rc) = ptr.as_ref() {
-                    let target = if wparam.0 == Page::Settings as usize {
-                        Page::Settings
-                    } else {
-                        Page::Home
+                    let target = match wparam.0 {
+                        x if x == Page::Commands as usize => Page::Commands,
+                        x if x == Page::Translate as usize => Page::Translate,
+                        x if x == Page::Settings as usize => Page::Settings,
+                        _ => Page::Home,
                     };
                     let (hwnd, dpi, current) = {
                         let st = rc.borrow();

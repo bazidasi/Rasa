@@ -1,6 +1,6 @@
 [package]
 name = "tinyasr-desktop"
-version = "0.4.6"
+version = "0.5.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Rasa - offline Windows and macOS speech-to-text and audio transcription in Rust powered by tinyasr (Zipformer2 en-fa + Silero VAD)"
@@ -46,6 +46,13 @@ features = [
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
     "Media_Control",
+    "Media_Ocr",
+    "Graphics_Imaging",
+    "Storage",
+    "Storage_Streams",
+    "Globalization",
+    "Foundation",
+    "Foundation_Collections",
     "Win32_Networking_WinHttp",
     "Win32_Security",
     "Win32_Security_Cryptography",

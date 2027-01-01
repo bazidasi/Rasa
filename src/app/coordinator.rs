@@ -767,7 +767,7 @@ impl AppCoordinator {
 
     fn show_guide_notice(&mut self) {
         self.session_status = Some(OverlayPhase::Notice(
-            "بگو: کروم رو باز کن | اسکرول کن پایین | برگرد | تب جدید | ارسال رو بزن | شماره ۳ رو بزن | پخش کن | مکث کن | ترجمه کن | دوباره | رسا تمام"
+            "بگو: کروم رو باز کن | اسکرول کن پایین | ارسال رو بزن | صفحه رو ترجمه کن | زوم کن | راست‌کلیک کن | قفل کن | پخش کن | مکث کن | ترجمه کن | تنظیمات رسا | دوباره"
                 .into(),
         ));
     }
@@ -1174,8 +1174,20 @@ impl AppCoordinator {
                 // Commands must execute even with no paste target
                 // (focus moved / app switch) — parse before target check.
                 let commands = if self.config.voice_commands_active() {
-                    self.resolve_commands(parse_commands(&text))
-                        .filter(|c| !c.is_empty())
+                    let parsed = parse_commands(&text);
+                    let parsed = if parsed.is_empty() {
+                        // User custom commands from config («دستور سفارشی»).
+                        let norm = crate::control::normalize(&text);
+                        self.config
+                            .custom_commands
+                            .iter()
+                            .find(|e| crate::control::normalize(&e.from) == norm)
+                            .map(|e| vec![ControlCommand::Custom(e.to.clone())])
+                            .unwrap_or_default()
+                    } else {
+                        parsed
+                    };
+                    self.resolve_commands(parsed).filter(|c| !c.is_empty())
                 } else {
                     None
                 };
@@ -1195,6 +1207,28 @@ impl AppCoordinator {
                     if *commands != [ControlCommand::ShowControls] {
                         self.last_commands = commands.clone();
                     }
+                }
+                if commands.as_deref() == Some(&[ControlCommand::OpenRasaSettings]) {
+                    self.settings.show(&self.config);
+                    self.end_session();
+                    return;
+                }
+                if commands.as_deref() == Some(&[ControlCommand::TranslateScreen]) {
+                    if self.config.screen_translate_enabled {
+                        let model = self.config.translation_model;
+                        let opacity = self.config.overlay_opacity_percent;
+                        let font = self.config.subtitle_font_size;
+                        let secs = self.config.screen_overlay_seconds;
+                        thread::spawn(move || {
+                            if let Err(e) =
+                                crate::live::screen::translate_screen(model, opacity, font, secs)
+                            {
+                                log_event(LogLevel::Warn, "screen-translate", format_args!("{e}"));
+                            }
+                        });
+                    }
+                    self.end_session();
+                    return;
                 }
                 if commands.as_deref() == Some(&[ControlCommand::ShowGuide])
                     || commands.as_deref() == Some(&[ControlCommand::ShowControls])

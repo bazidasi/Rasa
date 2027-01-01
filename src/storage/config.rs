@@ -161,6 +161,17 @@ pub struct UserConfig {
     pub ollama: OllamaConfig,
     /// Optional local whisper.cpp final pass (0.4.6).
     pub whisper: WhisperConfig,
+    /// «صفحه رو ترجمه کن» OCR screen translation (0.5.0).
+    pub screen_translate_enabled: bool,
+    /// User custom voice commands: spoken phrase -> action
+    /// ("ctrl+shift+s" chord or "open:chrome"), config-file editable.
+    pub custom_commands: Vec<DictionaryEntry>,
+    /// Overlay/subtitle customization (0.5.0): opacity percent.
+    pub overlay_opacity_percent: u32,
+    /// Live subtitle + screen-translation font size (pt).
+    pub subtitle_font_size: u32,
+    /// Seconds the screen-translation overlay stays up.
+    pub screen_overlay_seconds: u32,
 }
 
 impl Default for UserConfig {
@@ -196,6 +207,11 @@ impl Default for UserConfig {
             voice_emoji_enabled: true,
             ollama: OllamaConfig::default(),
             whisper: WhisperConfig::default(),
+            screen_translate_enabled: true,
+            custom_commands: Vec::new(),
+            overlay_opacity_percent: 92,
+            subtitle_font_size: 20,
+            screen_overlay_seconds: 12,
         }
     }
 }
@@ -205,6 +221,11 @@ impl UserConfig {
         self.version = 1;
         self.hold_threshold_ms = self.hold_threshold_ms.clamp(100, 1000);
         self.overlay_scale_percent = self.overlay_scale_percent.clamp(70, 150);
+        self.overlay_opacity_percent = self.overlay_opacity_percent.clamp(40, 100);
+        self.subtitle_font_size = self.subtitle_font_size.clamp(12, 40);
+        self.screen_overlay_seconds = self.screen_overlay_seconds.clamp(3, 60);
+        self.custom_commands
+            .retain(|e| !e.from.trim().is_empty() && !e.to.trim().is_empty());
         // Pill sits bottom-center, not on the mouse (user request);
         // migrate configs saved with the old Cursor default.
         if self.overlay_position == OverlayPosition::Cursor {

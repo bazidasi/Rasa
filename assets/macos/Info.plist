@@ -3,19 +3,19 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>ru</string>
+	<string>fa</string>
 	<key>CFBundleDisplayName</key>
-	<string>Диктор</string>
+	<string>Rasa</string>
 	<key>CFBundleExecutable</key>
-	<string>dictor</string>
+	<string>rasa</string>
 	<key>CFBundleIconFile</key>
-	<string>Dictor</string>
+	<string>Rasa</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.tinyasr.dictor</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Dictor</string>
+	<string>Rasa</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -29,6 +29,6 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Диктору необходим доступ к микрофону для локального офлайн-распознавания речи.</string>
+	<string>Rasa needs microphone access for offline speech recognition.</string>
 </dict>
 </plist>

@@ -1,5 +1,25 @@
 # История изменений (Changelog)
 
+## [0.4.6] - 2027-01-01
+
+### Added
+- **Persian formatting:** half-spaces (نیم‌فاصله) filled in common forms
+  («می روم» → «می‌روم», «کتاب ها» → «کتاب‌ها», «بزرگ تر» → «بزرگ‌تر») and
+  spoken numbers written as Persian digits («بیست و سه» → «۲۳»); a
+  dictated phone number keeps Latin digits. Own Settings switch.
+- **Voice emoji:** «ایموجی قلب» / «قلب ایموجی» / "heart emoji" → ❤️
+  (about 40 common emoji, Persian and English names). Own switch.
+- **Snippets:** config `snippets` — saying the whole trigger phrase
+  expands to the saved text verbatim (shares the dictionary switch).
+- **Optional local Ollama formatting** (off by default): punctuation
+  and paragraph breaks from a local Ollama model; 127.0.0.1 only and
+  the result is accepted only if every word survives unchanged.
+- **Optional local Whisper final pass** (off by default): a
+  user-installed whisper.cpp CLI + model re-transcribes the recording;
+  any failure keeps the tinyasr result.
+- **macOS release build:** Apple Silicon `.dmg`/`.zip` now ship with
+  every release next to the Windows exe/installer. Android: not yet.
+
 ## [0.4.5] - 2026-12-31
 
 ### Added

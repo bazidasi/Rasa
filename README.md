@@ -45,17 +45,17 @@ The **[tinyasr](https://github.com/dkaraush/tinyasr) (`en-fa`, Zipformer2, 60M p
 
 ## Download and run
 
-- **Setup installer (recommended):** [`rasa-setup-0.4.5.exe`](https://github.com/bazidasi/Rasa/releases/latest/download/rasa-setup-0.4.5.exe) — installs per user into `%LOCALAPPDATA%\Programs\rasa`, **without administrator rights**. It creates a Start Menu shortcut, offers an optional Desktop shortcut and an optional autostart task. Because the build is unsigned, Windows SmartScreen may display a warning: choose **More info → Run anyway**.
+- **Setup installer (recommended):** [`rasa-setup-0.4.6.exe`](https://github.com/bazidasi/Rasa/releases/latest/download/rasa-setup-0.4.6.exe) — installs per user into `%LOCALAPPDATA%\Programs\rasa`, **without administrator rights**. It creates a Start Menu shortcut, offers an optional Desktop shortcut and an optional autostart task. Because the build is unsigned, Windows SmartScreen may display a warning: choose **More info → Run anyway**.
 - **Portable version:** [`rasa.exe`](https://github.com/bazidasi/Rasa/releases/latest/download/rasa.exe) — no installation, no DLL files, just run it. A mirror is available in this repository at [`dist/rasa.exe`](dist/rasa.exe).
-- **macOS:** This fork focuses on Windows. The macOS build can be produced from the source; see [Build from source](#build-from-source).
+- **macOS (Apple Silicon):** [`Rasa-macos-arm64.dmg`](https://github.com/bazidasi/Rasa/releases/latest/download/Rasa-macos-arm64.dmg) — ad-hoc signed, so on first launch use System Settings → Privacy & Security → Open Anyway, then grant Microphone and Accessibility.
 
 
-نصب‌کننده‌ی ست‌آپ (توصیه‌شده):   rasa-setup-0.4.5.exe — برای هر کاربر در  بدون دسترسی مدیر، نصب می‌شود.
+نصب‌کننده‌ی ست‌آپ (توصیه‌شده):   rasa-setup-0.4.6.exe — برای هر کاربر در  بدون دسترسی مدیر، نصب می‌شود.
 این برنامه یک میانبر در منوی استارت ایجاد می‌کند، یک میانبر دسکتاپ اختیاری و یک وظیفه‌ی شروع خودکار اختیاری ارائه می‌دهد. از آنجایی که این نسخه امضا نشده است، Windows SmartScreen ممکن است هشداری را نمایش دهد: اطلاعات بیشتر → به هر حال اجرا را انتخاب کنید.
 
 
 برای دانلود، از این لینک استفاده کنید و اولین فایلِ فهرست را دانلود کنید:
-https://github.com/bazidasi/Rasa/releases/latest/download/rasa-setup-0.4.5.exe
+https://github.com/bazidasi/Rasa/releases/latest/download/rasa-setup-0.4.6.exe
 
  
 
@@ -104,6 +104,11 @@ This transcribes an audio file offline to standard output. Supported input inclu
 - **«ترجمه کن» command (0.4.5):** dictate, then say «ترجمه کن» — the translation is pasted where you are typing. Both directions: Persian speech → English text, English speech → Persian text. You can also speak the text in the same breath: «سلام دنیا ترجمه کن».
 - **Separate play / pause (0.4.5):** «پخش کن» only plays and «مکث کن» only pauses (checked against the real playback state) — no more toggle guessing.
 - **Personal dictionary:** add `"dictionary": [{"from": "رسا", "to": "Rasa"}]` to the config file and names/terms are always written your way.
+- **Persian formatting (0.4.6):** half-spaces are filled in («می روم» → «می‌روم», «کتاب ها» → «کتاب‌ها») and spoken numbers become Persian digits («بیست و سه» → «۲۳»; a dictated phone number stays Latin digits). Own Settings switch.
+- **Voice emoji (0.4.6):** say «ایموجی قلب» or "heart emoji" and Rasa writes ❤️. Own Settings switch.
+- **Snippets (0.4.6):** add `"snippets": [{"from": "امضا", "to": "با احترام، فرامرز"}]` to the config file; saying the whole trigger expands it verbatim.
+- **Optional local models (0.4.6, off by default):** point Rasa at a local Ollama model for punctuation/paragraph formatting (`"ollama": {"enabled": true, "model": "qwen2.5:3b"}` — 127.0.0.1 only, words are verified unchanged) or at a whisper.cpp CLI + model for the final transcription pass (`"whisper": {"enabled": true, "cli_path": "...", "model_path": "..."}`). Nothing is downloaded and nothing leaves the machine.
+- **macOS (0.4.6):** the release now ships a macOS Apple Silicon build (`Rasa-macos-arm64.dmg` / `.zip`) alongside Windows. Android is not supported yet.
 - **Customizable pill:** `overlay_scale_percent` (70–150) and `overlay_position` (`Cursor`, `BottomCenter`, `TopCenter`) in the config file.
 - **Low-resource friendly:** decoder threads use `(cores - 1).clamp(1, 4)`, preserving at least one core for the operating system and audio capture. Systems with four or fewer logical cores use a lower-power mode while retaining full beam-4 finalization.
 

@@ -5,6 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::asr::postprocess::DictionaryEntry;
+use crate::asr::providers::{OllamaConfig, WhisperConfig};
 use crate::hotkey::binding::{HotkeyBinding, TriggerMode};
 use crate::storage::paths;
 
@@ -128,6 +129,8 @@ pub struct UserConfig {
     pub last_update_check_unix_ms: u64,
     /// Personal dictionary: heard word -> written word (config-file editable).
     pub dictionary: Vec<DictionaryEntry>,
+    /// Snippets: saying the whole trigger expands to the text verbatim.
+    pub snippets: Vec<DictionaryEntry>,
     /// Dictation pill size, percent of the default (70..=150).
     pub overlay_scale_percent: u32,
     pub overlay_position: OverlayPosition,
@@ -150,6 +153,14 @@ pub struct UserConfig {
     pub live_translate_enabled: bool,
     /// Which offline translation model to download/use.
     pub translation_model: TranslationModel,
+    /// Persian half-spaces + spoken numbers as Persian digits (0.4.6).
+    pub persian_formatting_enabled: bool,
+    /// «ایموجی قلب» / "heart emoji" -> ❤️ (0.4.6).
+    pub voice_emoji_enabled: bool,
+    /// Optional local Ollama punctuation/paragraph formatting (0.4.6).
+    pub ollama: OllamaConfig,
+    /// Optional local whisper.cpp final pass (0.4.6).
+    pub whisper: WhisperConfig,
 }
 
 impl Default for UserConfig {
@@ -169,6 +180,7 @@ impl Default for UserConfig {
             auto_check_updates: true,
             last_update_check_unix_ms: 0,
             dictionary: Vec::new(),
+            snippets: Vec::new(),
             overlay_scale_percent: 100,
             overlay_position: OverlayPosition::BottomCenter,
             voice_control_enabled: true,
@@ -180,6 +192,10 @@ impl Default for UserConfig {
             live_transcribe_enabled: false,
             live_translate_enabled: false,
             translation_model: TranslationModel::Bergamot,
+            persian_formatting_enabled: true,
+            voice_emoji_enabled: true,
+            ollama: OllamaConfig::default(),
+            whisper: WhisperConfig::default(),
         }
     }
 }
@@ -195,6 +211,8 @@ impl UserConfig {
             self.overlay_position = OverlayPosition::BottomCenter;
         }
         self.dictionary
+            .retain(|e| !e.from.trim().is_empty() && !e.to.is_empty());
+        self.snippets
             .retain(|e| !e.from.trim().is_empty() && !e.to.is_empty());
         self.hotkey = self.hotkey.normalized();
         if !self.hotkey.is_valid() {

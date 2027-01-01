@@ -800,10 +800,19 @@ impl AppCoordinator {
             recording,
             draft_path: self.draft_path.clone(),
             dictionary: self.config.dictionary.clone(),
+            snippets: if self.config.personal_dictionary_enabled {
+                self.config.snippets.clone()
+            } else {
+                Vec::new()
+            },
+            ollama: self.config.ollama.clone(),
+            whisper: self.config.whisper.clone(),
             postprocess: crate::asr::postprocess::PostprocessOptions {
                 punctuation_commands: self.config.punctuation_commands_enabled,
                 personal_dictionary: self.config.personal_dictionary_enabled,
                 mixed_language_names: self.config.mixed_language_names_enabled,
+                persian_formatting: self.config.persian_formatting_enabled,
+                voice_emoji: self.config.voice_emoji_enabled,
             },
         });
     }

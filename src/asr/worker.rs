@@ -10,7 +10,10 @@ use tinyasr::{Event, Models, Options, Session, Word};
 
 use crate::asr::engine::AsrEngine;
 use crate::asr::formatting::{append_words, choose_final_text, compose_with_prefix};
-use crate::asr::postprocess::{DictionaryEntry, PostprocessOptions, postprocess_with_options};
+use crate::asr::postprocess::{
+    DictionaryEntry, PostprocessOptions, apply_snippet, postprocess_with_options,
+};
+use crate::asr::providers::{OllamaConfig, WhisperConfig, ollama_format, whisper_transcribe};
 use crate::storage::config::LanguageMode;
 use crate::storage::draft::DraftSession;
 use crate::storage::logger::{LogLevel, log_event};
@@ -29,6 +32,9 @@ pub enum AsrCommand {
         recording: Arc<Recording>,
         draft_path: Option<PathBuf>,
         dictionary: Vec<DictionaryEntry>,
+        snippets: Vec<DictionaryEntry>,
+        ollama: OllamaConfig,
+        whisper: WhisperConfig,
         postprocess: PostprocessOptions,
     },
     FinishSession {
@@ -78,6 +84,9 @@ enum DictationCommand {
         recording: Arc<Recording>,
         draft_path: Option<PathBuf>,
         dictionary: Vec<DictionaryEntry>,
+        snippets: Vec<DictionaryEntry>,
+        ollama: OllamaConfig,
+        whisper: WhisperConfig,
         postprocess: PostprocessOptions,
     },
     FinishSession {
@@ -189,6 +198,9 @@ impl AsrWorkerHandle {
                 recording,
                 draft_path,
                 dictionary,
+                snippets,
+                ollama,
+                whisper,
                 postprocess,
             } => {
                 let _ = self.dictation_tx.send(DictationCommand::StartSession {
@@ -198,6 +210,9 @@ impl AsrWorkerHandle {
                     recording,
                     draft_path,
                     dictionary,
+                    snippets,
+                    ollama,
+                    whisper,
                     postprocess,
                 });
             }
@@ -257,6 +272,9 @@ struct ActiveSession<'m> {
     reader: RecordingReader,
     language_mode: LanguageMode,
     dictionary: Vec<DictionaryEntry>,
+    snippets: Vec<DictionaryEntry>,
+    ollama: OllamaConfig,
+    whisper: WhisperConfig,
     postprocess: PostprocessOptions,
     last_partial: String,
 }
@@ -394,6 +412,23 @@ mod thread_priority {
     pub(super) fn prefer_background() {}
 }
 
+/// Final-text pipeline: optional Whisper pass replaces the raw text,
+/// a whole-utterance snippet expands verbatim, otherwise built-in
+/// post-processing plus optional local Ollama formatting.
+fn finalize_text(cur: &ActiveSession<'_>, raw: String, allow_whisper: bool) -> String {
+    let raw = if allow_whisper {
+        whisper_transcribe(&cur.whisper, cur.recording.path(), cur.language_mode)
+            .unwrap_or(raw)
+    } else {
+        raw
+    };
+    if let Some(expanded) = apply_snippet(&raw, &cur.snippets) {
+        return expanded;
+    }
+    let out = postprocess_with_options(&raw, &cur.dictionary, cur.postprocess);
+    ollama_format(&cur.ollama, &out).unwrap_or(out)
+}
+
 fn run_import_loop(
     models: Arc<Models>,
     low_cpu: bool,
@@ -488,6 +523,9 @@ fn run_dictation_loop(
                 recording,
                 draft_path,
                 dictionary,
+                snippets,
+                ollama,
+                whisper,
                 postprocess,
             } => {
                 if cancel_flag.load(Ordering::Acquire) {
@@ -511,6 +549,9 @@ fn run_dictation_loop(
                     reader: RecordingReader::default(),
                     language_mode,
                     dictionary,
+                    snippets,
+                    ollama,
+                    whisper,
                     postprocess,
                     last_partial: String::new(),
                 });
@@ -545,12 +586,11 @@ fn run_dictation_loop(
                 cur.apply_events(events);
                 cur.checkpoint_draft(true);
                 let final_text = if cur.language_mode == LanguageMode::Auto {
-                    choose_final_text(cur.committed, &cur.last_partial)
+                    choose_final_text(cur.committed.clone(), &cur.last_partial)
                 } else {
-                    cur.committed
+                    cur.committed.clone()
                 };
-                let final_text =
-                    postprocess_with_options(&final_text, &cur.dictionary, cur.postprocess);
+                let final_text = finalize_text(&cur, final_text, true);
                 let lang = cur
                     .last_lang
                     .or_else(|| Some(cur.session.lang().to_string()));
@@ -585,8 +625,7 @@ fn run_dictation_loop(
                     } else {
                         cur.committed.clone()
                     };
-                    let final_text =
-                        postprocess_with_options(&final_text, &cur.dictionary, cur.postprocess);
+                    let final_text = finalize_text(&cur, final_text, false);
                     let lang = cur
                         .last_lang
                         .clone()

@@ -6,8 +6,8 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 cd "$ROOT_DIR"
 
-APP_DIR="$ROOT_DIR/dist/Dictor.app"
-INSTALL_DIR="/Applications/Dictor.app"
+APP_DIR="$ROOT_DIR/dist/Rasa.app"
+INSTALL_DIR="/Applications/Rasa.app"
 INSTALL_APP=0
 PACKAGE_APP=0
 BUILD_TARGET="${CARGO_BUILD_TARGET:-}"
@@ -37,23 +37,23 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
-echo "==> Building release binary (dictor)..."
+echo "==> Building release binary (rasa)..."
 if [ -n "$BUILD_TARGET" ]; then
   cargo build --release --locked --target "$BUILD_TARGET"
-  BIN_PATH="$ROOT_DIR/target/$BUILD_TARGET/release/dictor"
+  BIN_PATH="$ROOT_DIR/target/$BUILD_TARGET/release/rasa"
 else
   cargo build --release --locked
-  BIN_PATH="$ROOT_DIR/target/release/dictor"
+  BIN_PATH="$ROOT_DIR/target/release/rasa"
 fi
 
-echo "==> Staging Dictor.app..."
+echo "==> Staging Rasa.app..."
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 
-cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/dictor"
-chmod 755 "$APP_DIR/Contents/MacOS/dictor"
+cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/rasa"
+chmod 755 "$APP_DIR/Contents/MacOS/rasa"
 cp "$ROOT_DIR/assets/macos/Info.plist" "$APP_DIR/Contents/Info.plist"
-cp "$ROOT_DIR/assets/macos/Dictor.icns" "$APP_DIR/Contents/Resources/Dictor.icns"
+cp "$ROOT_DIR/assets/macos/Dictor.icns" "$APP_DIR/Contents/Resources/Rasa.icns"
 
 # Поддерживаем CFBundleShortVersionString в Info.plist в актуальном состоянии из Cargo.toml
 CARGO_PKG_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$ROOT_DIR/Cargo.toml" | head -n 1)"
@@ -71,7 +71,7 @@ else
 fi
 
 if [ "$SIGN_ID" = "-" ]; then
-  echo "==> Ad-hoc signing Dictor.app (trusted '$DEFAULT_CERT_NAME' identity not found)..."
+  echo "==> Ad-hoc signing Rasa.app (trusted '$DEFAULT_CERT_NAME' identity not found)..."
 else
   echo "==> Signing Dictor.app with identity: $SIGN_ID..."
 fi
@@ -85,15 +85,15 @@ codesign --verify --deep --strict "$APP_DIR"
 codesign -dvv "$APP_DIR" 2>&1 | grep -E '^(Identifier|Authority|Signature|TeamIdentifier|CDHash)=' || true
 
 echo "==> Checking dynamic library dependencies..."
-otool -L "$APP_DIR/Contents/MacOS/dictor"
+otool -L "$APP_DIR/Contents/MacOS/rasa"
 
 stop_running_installed_app() {
-  local bin_pattern="$INSTALL_DIR/Contents/MacOS/dictor"
+  local bin_pattern="$INSTALL_DIR/Contents/MacOS/rasa"
   if ! pgrep -f "$bin_pattern" >/dev/null 2>&1; then
     return 0
   fi
 
-  echo "==> Stopping running Dictor.app safely before update..."
+  echo "==> Stopping running Rasa.app safely before update..."
   osascript -e 'tell application id "com.tinyasr.dictor" to quit' >/dev/null 2>&1 || true
 
   local i
@@ -121,8 +121,8 @@ if [ "$INSTALL_APP" -eq 1 ]; then
 
   echo "==> Installing atomically to $INSTALL_DIR..."
   INSTALL_PARENT="$(dirname "$INSTALL_DIR")"
-  STAGING_DIR="$INSTALL_PARENT/.Dictor.app.staging.$$"
-  BACKUP_DIR="$INSTALL_PARENT/.Dictor.app.backup.$$"
+  STAGING_DIR="$INSTALL_PARENT/.Rasa.app.staging.$$"
+  BACKUP_DIR="$INSTALL_PARENT/.Rasa.app.backup.$$"
   cleanup_install_temps() {
     rm -rf "$STAGING_DIR"
   }
@@ -163,8 +163,8 @@ else
 fi
 
 if [ "$PACKAGE_APP" -eq 1 ]; then
-  ZIP_PATH="$ROOT_DIR/dist/Dictor-macos-arm64.zip"
-  DMG_PATH="$ROOT_DIR/dist/Dictor-macos-arm64.dmg"
+  ZIP_PATH="$ROOT_DIR/dist/Rasa-macos-arm64.zip"
+  DMG_PATH="$ROOT_DIR/dist/Rasa-macos-arm64.dmg"
   DMG_STAGE="$ROOT_DIR/dist/.dmg-stage.$$"
   cleanup_pkg_temps() {
     rm -rf "$DMG_STAGE"
@@ -178,11 +178,11 @@ if [ "$PACKAGE_APP" -eq 1 ]; then
   echo "==> Packaging $DMG_PATH..."
   rm -rf "$DMG_STAGE"
   mkdir -p "$DMG_STAGE"
-  ditto "$APP_DIR" "$DMG_STAGE/Dictor.app"
+  ditto "$APP_DIR" "$DMG_STAGE/Rasa.app"
   ln -s /Applications "$DMG_STAGE/Applications"
-  cp "$ROOT_DIR/assets/macos/README-MACOS.txt" "$DMG_STAGE/Как открыть на Mac.txt"
+  cp "$ROOT_DIR/assets/macos/README-MACOS.txt" "$DMG_STAGE/How to open on Mac.txt"
   for attempt in 1 2 3; do
-    if hdiutil create -volname "Dictor" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH"; then
+    if hdiutil create -volname "Rasa" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH"; then
       break
     fi
     if [ "$attempt" -eq 3 ]; then
